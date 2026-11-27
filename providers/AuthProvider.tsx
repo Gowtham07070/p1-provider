@@ -1,15 +1,20 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import * as SecureStore from 'expo-secure-store';
-import { api, clearTokens, saveTokens } from '@/services/api';
+import { api, ApiError, clearTokens, onSessionExpired, saveTokens } from '@/services/api';
+import { disconnectEventRealtime, setEventRealtimeSession } from '@/realtime/events';
+import { disconnectConversations } from '@/realtime/conversations';
+import { eventCache } from '@/services/event-cache';
 
 type User = { id: string; fullName?: string; name?: string; email: string; phone?: string };
 type Auth = { user: User | null; ready: boolean; signIn: (email: string, password: string) => Promise<void>; register: (body: object) => Promise<void>; signOut: () => Promise<void> };
+const PROFILE_KEY = 'keystone.profile';
 const Context = createContext<Auth | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null); const [ready, setReady] = useState(false);
-  const load = async () => { try { if (await SecureStore.getItemAsync('keystone.access')) setUser((await api.get('/auth/me')).data); } catch { await clearTokens(); } finally { setReady(true); } };
+  const load = async () => { try { if (await SecureStore.getItemAsync('keystone.access')) { const cached=await SecureStore.getItemAsync(PROFILE_KEY); if(cached)setUser(JSON.parse(cached)); try { const profile=(await api.get('/auth/me')).data; setUser(profile); await SecureStore.setItemAsync(PROFILE_KEY,JSON.stringify(profile)); } catch(error) { if(error instanceof ApiError&&[401,403].includes(error.status)){await clearTokens();await SecureStore.deleteItemAsync(PROFILE_KEY);setUser(null);} } } } finally { setReady(true); } };
   useEffect(() => { load(); }, []);
-  const establish = async (res: any) => { const access = res.data.accessToken ?? res.data.tokens?.accessToken; const refresh = res.data.refreshToken ?? res.data.tokens?.refreshToken; if (access && refresh) await saveTokens(access, refresh); setUser(res.data.user ?? (await api.get('/auth/me')).data); };
-  return <Context.Provider value={{ user, ready, signIn: async (email, password) => establish(await api.post('/auth/login', { email, password })), register: async (body) => establish(await api.post('/auth/register', { ...body, role: 'PROVIDER' })), signOut: async () => { try { await api.post('/auth/logout'); } finally { await clearTokens(); setUser(null); } } }}>{children}</Context.Provider>;
+  useEffect(() => { onSessionExpired(() => { disconnectEventRealtime(); disconnectConversations(); eventCache.clear(); void SecureStore.deleteItemAsync(PROFILE_KEY); setUser(null); }); return () => onSessionExpired(null); }, []);
+  const establish = async (res: any) => { const access = res.data.accessToken; const refresh = res.data.refreshToken; if (typeof access !== 'string' || typeof refresh !== 'string' || !res.data.user?.id) throw new ApiError('The server returned an invalid session.', 502, 'INVALID_RESPONSE'); disconnectEventRealtime(); disconnectConversations(); eventCache.clear(); await clearTokens(); await saveTokens(access, refresh); await SecureStore.setItemAsync(PROFILE_KEY,JSON.stringify(res.data.user)); setUser(res.data.user); setEventRealtimeSession(res.data.user.id, access); };
+  return <Context.Provider value={{ user, ready, signIn: async (email, password) => establish(await api.post('/auth/login', { email, password })), register: async (body) => establish(await api.post('/auth/register', { ...body, role: 'PROVIDER' })), signOut: async () => { try { await api.post('/auth/logout'); } finally { disconnectEventRealtime(); disconnectConversations(); eventCache.clear(); await clearTokens(); await SecureStore.deleteItemAsync(PROFILE_KEY); setUser(null); } } }}>{children}</Context.Provider>;
 }
 export const useAuth = () => { const value = useContext(Context); if (!value) throw new Error('AuthProvider is required'); return value; };

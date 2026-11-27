@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+ <title id="title">Keystone Events symbol</title>
+ <desc id="desc">Two abstract figures meet beneath a golden keystone, with a shared celebration spark at the center.</desc>
+ <defs>
+  <linearGradient id="wine" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fffaf2"/><stop offset=".53" stop-color="#f3e3c9"/><stop offset="1" stop-color="#debb8b"/></linearGradient>
+  <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f8d582"/><stop offset=".52" stop-color="#d5ac68"/><stop offset="1" stop-color="#bf8438"/></linearGradient>
+ </defs>
+ <!-- Keystone: the indispensable center that connects the arch -->
+ <path d="M205 72 Q256 54 307 72 L288 158 Q256 145 224 158 Z" fill="url(#gold)"/>
+ <!-- Customers and providers, mirrored intentionally -->
+ <circle cx="141" cy="175" r="27" fill="url(#wine)"/>
+ <circle cx="371" cy="175" r="27" fill="url(#wine)"/>
+ <path d="M119 220 C154 209 197 181 223 166 C208 195 209 214 228 232 C191 246 166 268 146 303 C129 333 114 374 103 423 C92 375 93 321 99 277 C103 249 108 231 119 220 Z" fill="url(#wine)"/>
+ <path d="M393 220 C358 209 315 181 289 166 C304 195 303 214 284 232 C321 246 346 268 366 303 C383 333 398 374 409 423 C420 375 419 321 413 277 C409 249 404 231 393 220 Z" fill="url(#wine)"/>
+ <!-- Light paths: the two sides collaborate toward one center -->
+ <path d="M123 409 C129 333 154 290 204 256 C164 315 149 374 142 403 Z" fill="url(#gold)"/>
+ <path d="M389 409 C383 333 358 290 308 256 C348 315 363 374 370 403 Z" fill="url(#gold)"/>
+ <!-- A shared celebration / successful event -->
+ <path d="M256 243 C263 265 273 276 296 284 C273 291 263 302 256 324 C249 302 239 291 216 284 C239 276 249 265 256 243 Z" fill="url(#gold)"/>
+</svg>

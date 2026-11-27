@@ -1,2 +1,29 @@
-import { router } from 'expo-router'; import { StyleSheet, Text, View } from 'react-native'; import { SafeAreaView } from 'react-native-safe-area-context'; import { Button } from '@/components/common/UI'; import { colors } from '@/constants/theme';
-export default function Welcome() { return <SafeAreaView style={s.safe}><View style={s.hero}><Text style={s.mark}>K</Text><Text style={s.brand}>Keystone Events</Text><Text style={s.tag}>Exceptional celebrations, thoughtfully planned.</Text></View><View style={s.actions}><Button title="Create an account" onPress={() => router.push('/(auth)/register')} tone="gold"/><Button title="Sign in" onPress={() => router.push('/(auth)/login')} /></View></SafeAreaView>; } const s=StyleSheet.create({safe:{flex:1,backgroundColor:colors.navy,padding:24},hero:{flex:1,justifyContent:'center',alignItems:'center',gap:15},mark:{fontSize:52,fontWeight:'800',color:colors.gold,borderColor:colors.gold,borderWidth:1,borderRadius:30,width:64,height:64,textAlign:'center'},brand:{fontSize:29,fontWeight:'700',color:'white'},tag:{color:'#D9DDE4',fontSize:16,textAlign:'center'},actions:{gap:12}});
+import { router } from 'expo-router';
+import { Image } from 'expo-image';
+import { StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Button } from '@/components/common/UI';
+import { radius, spacing, useTheme } from '@/constants/theme';
+
+export default function Welcome(){
+  const {colors}=useTheme();
+  return <SafeAreaView style={[styles.safe,{backgroundColor:colors.background}]} edges={['top']}>
+    <View style={styles.hero}>
+      <Image source={require('../../assets/keystone-provider-logo.png')} style={styles.mark} contentFit="contain"
+        accessibilityLabel="Keystone Events official symbol, Partner teal variant"/>
+      <Text style={[styles.brand,{color:colors.text}]}>Keystone Partner</Text>
+      <Text style={[styles.tag,{color:colors.secondary}]}>Your business workspace for exceptional events.</Text>
+    </View>
+    <View style={styles.actions}>
+      <Button title="Create partner account" onPress={()=>router.push('/(auth)/register')} tone="gold"/>
+      <Button title="Partner sign in" onPress={()=>router.push('/(auth)/login')}/>
+    </View>
+  </SafeAreaView>;
+}
+const styles=StyleSheet.create({
+  safe:{flex:1,padding:spacing.xxl},
+  hero:{flex:1,justifyContent:'center',alignItems:'center',gap:spacing.lg},
+  mark:{width:120,height:120,borderRadius:radius.lg},
+  brand:{fontSize:30,fontWeight:'900'},tag:{fontSize:16,lineHeight:23,textAlign:'center',maxWidth:340},
+  actions:{gap:spacing.md},
+});

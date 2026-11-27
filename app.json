@@ -1,20 +1,46 @@
 {
   "expo": {
-    "name": "Keystone Events Partner",
+    "name": "Keystone Partner",
     "slug": "keystone-events-partner",
+    "version": "1.0.5",
+    "icon": "./assets/keystone-provider-icon.png",
     "scheme": "keystone-partner",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "plugins": [
       "expo-router",
       "expo-secure-store",
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Keystone Partner uses your location only when you choose to set your business location. Coordinates are uploaded only after you tap Save."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/keystone-provider-splash.png",
+          "imageWidth": 245,
+          "resizeMode": "contain",
+          "backgroundColor": "#147A7E",
+          "dark": {
+            "image": "./assets/keystone-provider-splash.png",
+            "backgroundColor": "#0F1D1E"
+          }
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
     },
     "android": {
-      "package": "com.keystone.events.provider"
+      "package": "com.keystone.events.provider",
+      "versionCode": 6,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/keystone-provider-adaptive.png",
+        "backgroundColor": "#147A7E"
+      }
     },
     "extra": {
       "router": {

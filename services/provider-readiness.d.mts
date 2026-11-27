@@ -1,0 +1,10 @@
+export declare function isUUID(value:unknown):value is string;
+export type LocationInput={latitude:string|number;longitude:string|number;city:string;address?:string};
+export declare function validLocationInput(input:LocationInput):{latitude:number;longitude:number;city:string;address:string};
+export declare function geocodedBusinessArea(value:Record<string,unknown>|null|undefined):{city:string;address:string};
+export type VerificationRecord={id?:string;status:string;documentType?:string};
+export declare function verificationView(records:VerificationRecord[],publiclyListed:boolean):{label:string;detail:string;tone:string};
+export declare function conversationTitle(row:{type?:string;participants?:Array<{name?:string|null}>}):string;
+export declare function safeMessageBody(body:string):string;
+export declare function verifyConversations<T extends {id:string;type:string;unreadCount?:number}>(rows:T[]):T[];
+export declare function verifyMessagePage<T extends {messages:unknown[];nextCursor:string|null}>(page:T):T;

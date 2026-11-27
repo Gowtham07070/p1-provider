@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+import ts from 'typescript';
+
+async function harness(options={}) {
+  const source=await readFile(new URL('../services/provider-media.ts',import.meta.url),'utf8');
+  const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  const calls=[];
+  const state=options.state??'AVAILABLE';
+  const api={
+    post:async(path,body)=>{calls.push({method:'POST',path,body});
+      if(path==='/media/uploads')return{data:{id:'media-1',state:'UPLOADING',created:true}};
+      if(path.endsWith('/scan'))return{data:{id:'media-1',state:'AVAILABLE'}};
+      if(path.endsWith('/portfolio'))return{data:{id:'portfolio-1',approved:false}};
+      if(path.endsWith('/verifications'))return{data:{id:'verification-1',status:'PENDING'}};
+      throw new Error('Unexpected POST route '+path);
+    },
+    get:async(path)=>{calls.push({method:'GET',path});return{data:{id:'media-1',state}};},
+  };
+  const policy={version:1,purposes:{
+    VENDOR_PORTFOLIO:{'image/jpeg':{maxBytes:4000}},
+    VERIFICATION_DOCUMENT:{'application/pdf':{maxBytes:4000}},
+  }};
+  class MockFile {
+    constructor(uri){this.uri=uri;this.size=options.actualSize??100;this.exists=true;}
+  }
+  const module={exports:{}};
+  vm.runInNewContext(js,{module,exports:module.exports,require:name=>{
+    if(name==='expo-file-system')return {File:MockFile};
+    if(name==='expo/fetch')return {fetch:async(url,init)=>{calls.push({method:'PUT',path:url,headers:init.headers});return{ok:true,status:200};}};
+    if(name==='./api')return {api,API_BASE_URL:'https://api.keystone.test/api/v1',accessToken:async()=> 'access-token'};
+    if(name==='./media-upload-policy')return {getMediaUploadPolicy:async()=>policy,
+      validatePickedMediaFile:(_policy,context,file)=>{
+        const allowed=policy.purposes[context]?.[file.mimeType];
+        return allowed&&file.size<=allowed.maxBytes ? {ok:true,maxBytes:allowed.maxBytes}
+          : {ok:false,message:'Unsupported file type or size.'};
+      }};
+    throw new Error('Unexpected module '+name);
+  }});
+  return{media:module.exports,calls};
+}
+
+test('provider portfolio upload validates, transfers authenticated bytes, then checks server scan',async()=>{
+  const {media,calls}=await harness({state:'QUARANTINED'});
+  const result=await media.uploadProviderMedia('provider-1','VENDOR_PORTFOLIO',{
+    uri:'file:///test.jpg',name:'setup.jpg',size:100,mimeType:'image/jpeg',
+  });
+  assert.equal(result.state,'AVAILABLE');
+  assert.deepEqual(calls.map(call=>[call.method,call.path]),[
+    ['POST','/media/uploads'],
+    ['PUT','https://api.keystone.test/api/v1/media/media-1/content'],
+    ['GET','/media/media-1/status'],
+    ['POST','/media/media-1/scan'],
+  ]);
+  assert.equal(calls[1].headers.Authorization,'Bearer access-token');
+  assert.equal(calls[0].body.context,'VENDOR_PORTFOLIO');
+  assert.equal(calls[0].body.contextId,'provider-1');
+});
+
+test('provider rejects wrong MIME or changed file before allocating a media record',async()=>{
+  const h=await harness();
+  await assert.rejects(h.media.uploadProviderMedia('provider-1','VERIFICATION_DOCUMENT',{
+    uri:'file:///test.jpg',name:'photo.jpg',size:100,mimeType:'image/jpeg',
+  }),/Unsupported file/);
+  assert.equal(h.calls.length,0);
+  const altered=await harness({actualSize:101});
+  await assert.rejects(altered.media.uploadProviderMedia('provider-1','VENDOR_PORTFOLIO',{
+    uri:'file:///test.jpg',name:'photo.jpg',size:100,mimeType:'image/jpeg',
+  }),/size has changed/);
+  assert.equal(altered.calls.length,0);
+});
+
+test('attachments are refused before AVAILABLE and submitted only to private provider endpoints',async()=>{
+  const quarantined=await harness({state:'QUARANTINED'});
+  await assert.rejects(quarantined.media.publishPortfolioSubmission('provider-1','media-1','Event setup'),/not passed/);
+  assert.equal(quarantined.calls.some(call=>call.method==='POST'),false);
+  const ready=await harness();
+  const item=await ready.media.publishPortfolioSubmission('provider-1','media-1','Event setup','Some details');
+  assert.equal(item.approved,false);
+  const evidence=await ready.media.submitVerificationDocument('provider-1','media-1','GST_CERTIFICATE','Private');
+  assert.equal(evidence.status,'PENDING');
+  assert.deepEqual(ready.calls.filter(call=>call.method==='POST').map(call=>[call.path,call.body.mediaId]),[
+    ['/providers/provider-1/portfolio','media-1'],
+    ['/providers/provider-1/verifications','media-1'],
+  ]);
+});
+
+test('provider UI separates transfer from submission and never labels uploaded media public',async()=>{
+  const [page,profile]=await Promise.all([
+    readFile(new URL('../app/(onboarding)/media.tsx',import.meta.url),'utf8'),
+    readFile(new URL('../app/(tabs)/profile.tsx',import.meta.url),'utf8'),
+  ]);
+  assert.match(page,/status\.state!=='AVAILABLE'|pending\.media\.state!=='AVAILABLE'/);
+  assert.match(page,/copyToCacheDirectory:true/);
+  assert.match(page,/staff approval/i);
+  assert.match(page,/busyRef\.current/);
+  assert.match(profile,/Portfolio & verification documents/);
+});

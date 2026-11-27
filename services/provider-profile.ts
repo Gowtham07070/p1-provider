@@ -1,0 +1,26 @@
+import { api } from './api';
+
+export type ProviderSelf = {
+  id:string;businessName:string;address?:string|null;city?:string|null;
+  latitude?:number|null;longitude?:number|null;areas?:Array<{id:string;city:string;locality?:string|null}>;
+};
+export type UpdateBusinessDetails = {
+  businessName:string;description?:string;startingPrice?:string;
+};
+export const providerProfile = {
+  // This authenticated endpoint resolves the real provider profile ID for the logged-in account.
+  mine: (signal?:AbortSignal) => api.get<ProviderSelf>('/providers/me/location',{signal}).then(response=>{
+    if(!response.data?.id || !response.data.businessName)throw new Error('The server did not return your provider profile.');
+    return response.data;
+  }),
+  saveLocation: (id:string,body:{latitude:number;longitude:number;city:string;address:string})=>
+    api.patch<ProviderSelf>(`/providers/${encodeURIComponent(id)}/location`,body).then(response=>{
+      if(response.data?.id!==id||!Number.isFinite(response.data?.latitude)||!Number.isFinite(response.data?.longitude))
+        throw new Error('Keystone did not confirm the location update.');
+      return response.data;
+    }),
+  save: (id:string,body:UpdateBusinessDetails) => api.patch<{id:string;businessName:string}>(`/providers/${encodeURIComponent(id)}`,body).then(response=>{
+    if(!response.data?.id)throw new Error('The server did not confirm your provider profile update.');
+    return response.data;
+  }),
+};

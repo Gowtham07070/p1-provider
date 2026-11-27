@@ -1,2 +1,39 @@
-import { router } from 'expo-router'; import { useEffect, useState } from 'react'; import { FlatList, Pressable, StyleSheet, Text } from 'react-native'; import { SafeAreaView } from 'react-native-safe-area-context'; import { Empty, Loading } from '@/components/common/UI'; import { colors } from '@/constants/theme'; import { bookings } from '@/services/client'; import type { Booking } from '@/services/types';
-export default function Bookings(){const [data,setData]=useState<Booking[]>([]);const [busy,setBusy]=useState(true);useEffect(()=>{bookings.list().then(setData).finally(()=>setBusy(false))},[]);if(busy)return <Loading/>;return <SafeAreaView style={s.safe} edges={['top']}><FlatList data={data} keyExtractor={x=>x.id} contentContainerStyle={s.list} ListHeaderComponent={<Text style={s.title}>My bookings</Text>} ListEmptyComponent={<Empty title="No bookings yet" detail="Accepted quotations will appear here."/>} renderItem={({item})=><Pressable onPress={()=>router.push(`/bookings/${item.id}` as any)} style={s.card}><Text style={s.name}>{item.provider?.businessName||item.reference||'Keystone booking'}</Text><Text style={s.detail}>{item.city||'Location pending'} · ₹{Number(item.agreedAmount||0).toLocaleString('en-IN')}</Text><Text style={s.status}>{item.status||'REQUESTED'}</Text></Pressable>}/></SafeAreaView>};const s=StyleSheet.create({safe:{flex:1,backgroundColor:colors.background},list:{padding:20,gap:11,flexGrow:1},title:{fontSize:28,fontWeight:'700',color:colors.text,marginBottom:8},card:{padding:17,backgroundColor:'white',borderRadius:17,borderWidth:1,borderColor:colors.border,gap:6},name:{fontWeight:'700',fontSize:17,color:colors.text},detail:{color:colors.muted},status:{fontSize:12,fontWeight:'800',color:colors.success}});
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Button, Card, Field, ScreenHeader } from '@/components/common/UI';
+import { spacing, useTheme } from '@/constants/theme';
+import { isUUID } from '@/services/provider-readiness.mjs';
+
+export default function Bookings(){
+  const {colors}=useTheme();
+  const [lookup,setLookup]=useState(''),[error,setError]=useState('');
+  const open=()=>{
+    if(!isUUID(lookup.trim())){setError('Enter a valid Keystone booking reference (UUID).');return}
+    setError('');router.push(`/bookings/${lookup.trim()}` as never);
+  };
+  return <SafeAreaView edges={['top']} style={[styles.safe,{backgroundColor:colors.background}]}>
+    <ScrollView contentContainerStyle={styles.content}>
+      <ScreenHeader title="Booking management" detail="Track authorized bookings and ongoing event assignments."/>
+      <Card>
+        <Text style={[styles.heading,{color:colors.text}]}>Booking list temporarily unavailable</Text>
+        <Text style={[styles.body,{color:colors.secondary}]}>The current Keystone API supports individual booking lookups by ID but does not yet provide a provider booking list. An accepted quotation does not automatically create a confirmed booking.</Text>
+        <Button title="Review quotations" onPress={()=>router.push('/(tabs)/quotations' as never)}/>
+        <Button title="Manage assigned events" tone="outline" onPress={()=>router.push('/(tabs)/assignments' as never)}/>
+      </Card>
+      <Card>
+        <Text style={[styles.heading,{color:colors.text}]}>Look up an existing booking</Text>
+        <Text style={[styles.body,{color:colors.secondary}]}>If Keystone staff provided a booking UUID, you can inspect that booking. The server checks that your account is authorized.</Text>
+        <Field label="Booking UUID" value={lookup} onChangeText={value=>{setLookup(value);setError('')}} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autoCapitalize="none" maxLength={36}/>
+        {error?<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>:null}
+        <Button title="Open booking details" onPress={open} disabled={!lookup.trim()}/>
+      </Card>
+      <Text style={[styles.body,{color:colors.secondary}]}>No booking, provider payment or event confirmation is created by opening this page.</Text>
+    </ScrollView>
+  </SafeAreaView>;
+}
+const styles=StyleSheet.create({
+  safe:{flex:1},content:{padding:spacing.lg,paddingBottom:spacing.xxl,gap:spacing.lg},
+  heading:{fontSize:17,fontWeight:'800'},body:{fontSize:14,lineHeight:21}
+});
