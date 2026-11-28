@@ -1,7 +1,8 @@
-import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
-import { KeystoneBottomTabs } from '@/components/KeystoneBottomTabs';
-import { Text } from 'react-native';
 import { useTheme } from '@/constants/theme';
-const icons:Record<string,React.ComponentProps<typeof Ionicons>['name']>={dashboard:'grid-outline',enquiries:'document-text-outline',assignments:'briefcase-outline',tasks:'checkbox-outline',messages:'chatbubbles-outline',profile:'person-outline'};
-export default function TabsLayout(){const {colors}=useTheme();return <Tabs tabBar={props=><KeystoneBottomTabs {...props}/>} screenOptions={({route})=>({headerShown:false,tabBarActiveTintColor:colors.primary,tabBarInactiveTintColor:colors.secondary,tabBarStyle:{backgroundColor:colors.surface,borderTopColor:colors.border,height:94,paddingTop:5,paddingBottom:5},tabBarItemStyle:{minHeight:56,paddingVertical:4,justifyContent:'center'},tabBarLabel:({color})=><Text numberOfLines={2} style={{fontSize:11,fontWeight:'700',lineHeight:15,textAlign:'center',color}}>{({dashboard:'Dashboard',enquiries:'Enquiries',assignments:'Assignments',messages:'Messages',profile:'Profile'} as Record<string,string>)[route.name]||route.name}</Text>,tabBarIcon:({color,size})=><Ionicons name={icons[route.name]||'ellipse-outline'} size={size} color={typeof color==='string'?color:colors.secondary}/>})}><Tabs.Screen name="dashboard" options={{title:'Dashboard'}}/><Tabs.Screen name="enquiries" options={{title:'Enquiries'}}/><Tabs.Screen name="assignments" options={{title:'Assignments'}}/><Tabs.Screen name="messages" options={{title:'Messages'}}/><Tabs.Screen name="tasks" options={{href:null}}/><Tabs.Screen name="profile" options={{title:'Profile'}}/><Tabs.Screen name="quotations" options={{href:null}}/><Tabs.Screen name="bookings" options={{href:null}}/></Tabs>}
+import { TabBar } from '@/ui';
+import { tokens } from '@/ui/tokens';
+
+// Visible tabs follow the v2 design: Today, Leads, Bookings, Messages, Business.
+// Secondary work routes stay reachable from Today, without a tab of their own.
+export default function TabsLayout(){const {scheme}=useTheme();return <Tabs tabBar={props=><TabBar {...props}/>} screenOptions={{headerShown:false,sceneStyle:{backgroundColor:tokens[scheme].foundation}}}><Tabs.Screen name="dashboard" options={{title:'Today'}}/><Tabs.Screen name="enquiries" options={{title:'Leads'}}/><Tabs.Screen name="bookings" options={{title:'Bookings'}}/><Tabs.Screen name="messages" options={{title:'Messages'}}/><Tabs.Screen name="profile" options={{title:'Business'}}/><Tabs.Screen name="assignments" options={{href:null}}/><Tabs.Screen name="tasks" options={{href:null}}/><Tabs.Screen name="quotations" options={{href:null}}/></Tabs>}

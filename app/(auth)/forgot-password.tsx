@@ -1,9 +1,32 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Field, ScreenHeader } from '@/components/common/UI';
-import { spacing, useTheme } from '@/constants/theme';
+import { useRef, useState } from 'react';
+import { Keyboard } from 'react-native';
+import { useAuth } from '@/providers/AuthProvider';
+import { friendlyError } from '@/services/api';
+import { Banner, Button, Field, Screen } from '@/ui';
 
-export default function Forgot(){const {colors}=useTheme();const [email,setEmail]=useState('');return <SafeAreaView style={[s.safe,{backgroundColor:colors.background}]}><KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} style={s.safe}><ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled"><ScreenHeader title="Account recovery" detail="Password reset is not currently exposed by the Keystone API."/><Card><Text style={{color:colors.text,lineHeight:21}}>Enter your account email for your support request. This screen does not send a reset link.</Text></Card><Field label="Partner account email" accessibilityHint="Used only to identify your account when contacting support" value={email} onChangeText={setEmail} placeholder="you@example.com" keyboardType="email-address" autoCapitalize="none" autoComplete="email" returnKeyType="done"/><Button title="Contact support" onPress={()=>Alert.alert('Keystone support',email.trim()?`Ask Keystone Events support to reset the account for ${email.trim()}.`:'Please contact Keystone Events support and provide your partner account email.')}/><Pressable accessibilityRole="link" onPress={()=>router.back()} style={s.back}><Text style={{color:colors.primary,fontWeight:'700'}}>Back to sign in</Text></Pressable></ScrollView></KeyboardAvoidingView></SafeAreaView>};
-const s=StyleSheet.create({safe:{flex:1},content:{flexGrow:1,justifyContent:'center',padding:spacing.xxl,gap:spacing.lg},back:{minHeight:44,alignItems:'center',justifyContent:'center'}});
+/** Sends the reset email through POST /auth/forgot-password. The answer is the same whether or not the account exists. */
+export default function ForgotPassword() {
+  const { requestPasswordReset } = useAuth();
+  const [email, setEmail] = useState('');
+  const [error, setError] = useState('');
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const submit = async () => {
+    if (lock.current) return;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setError('Enter the email you signed up with.'); return; }
+    lock.current = true; setBusy(true); setError(''); Keyboard.dismiss();
+    try { await requestPasswordReset(email.trim().toLowerCase()); setSent(true); }
+    catch (cause) { setError(friendlyError(cause)); }
+    finally { lock.current = false; setBusy(false); }
+  };
+  return (
+    <Screen
+      header={{ kind: 'back', backLabel: 'Sign in', title: 'Reset your password', sub: 'We’ll email you a link to choose a new password.' }}
+      footer={<Button label={sent ? 'Send again' : 'Send reset link'} onPress={() => void submit()} busy={busy} />}
+    >
+      {sent ? <Banner tone="ok" icon="check">If a partner account uses this email, the link is on its way. Check your inbox and spam folder.</Banner> : null}
+      <Field label="Business email" value={email} error={error} onChangeText={v => { setEmail(v); setError(''); }} keyboardType="email-address" autoCapitalize="none" autoComplete="email" textContentType="emailAddress" returnKeyType="send" onSubmitEditing={() => void submit()} />
+    </Screen>
+  );
+}

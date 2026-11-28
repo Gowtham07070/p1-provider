@@ -1,0 +1,108 @@
+import { useEffect, useRef, type ReactNode } from 'react';
+import { AccessibilityInfo, Animated, Easing, StyleSheet, Text, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
+import { Button } from './Button';
+import { Icon, type IconName } from './Icon';
+import type { Tone } from './List';
+import { radius, type } from './tokens';
+import { useTokens } from './useTokens';
+
+/** Small status label. Always text plus colour, never colour alone. */
+export function Tag({ label, tone, icon }: { label: string; tone?: Tone | 'neutral'; icon?: IconName }) {
+  const t = useTokens();
+  const map = { brand: [t.tint, t.link], ok: [t.successBg, t.success], warn: [t.warningBg, t.warning], bad: [t.dangerBg, t.danger], neutral: [t.subtle, t.secondary] } as const;
+  const [bg, fg] = map[tone ?? 'neutral'];
+  return (
+    <View style={[styles.tag, { backgroundColor: bg }]}>
+      {icon ? <Icon name={icon} size={13} color={fg} strokeWidth={2.4} /> : null}
+      <Text style={[type.caption, { color: fg, fontWeight: '600' }]}>{label}</Text>
+    </View>
+  );
+}
+
+export function Banner({ tone = 'brand', icon, title, children, action }: { tone?: Tone; icon?: IconName; title?: string; children?: ReactNode; action?: ReactNode }) {
+  const t = useTokens();
+  const bg = { brand: t.infoBg, ok: t.successBg, warn: t.warningBg, bad: t.dangerBg }[tone];
+  const fg = { brand: t.link, ok: t.success, warn: t.warning, bad: t.danger }[tone];
+  return (
+    <View accessibilityRole={tone === 'bad' ? 'alert' : undefined} style={[styles.banner, { backgroundColor: bg }]}>
+      <Icon name={icon ?? (tone === 'bad' ? 'alert' : 'info')} size={19} color={fg} />
+      <View style={{ flex: 1, gap: 2 }}>
+        {title ? <Text style={[type.sub, { color: t.ink, fontWeight: '600' }]}>{title}</Text> : null}
+        {typeof children === 'string' ? <Text style={[type.sub, { color: t.ink }]}>{children}</Text> : children}
+        {action ? <View style={{ marginTop: 8 }}>{action}</View> : null}
+      </View>
+    </View>
+  );
+}
+
+/** Centred state for loading results, empty lists, errors and confirmations. */
+export function StateView({ icon, tone = 'brand', title, body, actionLabel, onAction, spinning, arch }: { icon: IconName; tone?: Tone; title: string; body?: string; actionLabel?: string; onAction?: () => void; spinning?: boolean; arch?: boolean }) {
+  const t = useTokens();
+  const bg = { brand: t.tint, ok: t.successBg, warn: t.warningBg, bad: t.dangerBg }[tone];
+  const fg = { brand: t.link, ok: t.success, warn: t.warning, bad: t.danger }[tone];
+  return (
+    <View style={styles.state}>
+      {arch ? (
+        <View style={[styles.archEmpty, { backgroundColor: t.tint }]}><Icon name={icon} size={40} color={t.link} /></View>
+      ) : (
+        <View style={[styles.orb, { backgroundColor: bg }]}>
+          {spinning ? <Spinner color={t.link} /> : null}
+          <Icon name={icon} size={42} color={fg} strokeWidth={1.6} />
+        </View>
+      )}
+      <Text accessibilityRole="header" style={[type.title, { color: t.ink, textAlign: 'center' }]}>{title}</Text>
+      {body ? <Text style={[type.body, { color: t.secondary, textAlign: 'center', marginTop: 8, maxWidth: 300 }]}>{body}</Text> : null}
+      {actionLabel && onAction ? <View style={{ marginTop: 24 }}><Button label={actionLabel} onPress={onAction} block={false} /></View> : null}
+    </View>
+  );
+}
+
+function Spinner({ color }: { color: string }) {
+  const spin = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    let loop: Animated.CompositeAnimation | undefined;
+    void AccessibilityInfo.isReduceMotionEnabled().then(reduce => {
+      if (reduce) return;
+      loop = Animated.loop(Animated.timing(spin, { toValue: 1, duration: 1100, easing: Easing.linear, useNativeDriver: true }));
+      loop.start();
+    });
+    return () => loop?.stop();
+  }, [spin]);
+  const rotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
+  return <Animated.View style={[styles.ring, { borderTopColor: color, transform: [{ rotate }] }]} />;
+}
+
+/** Shimmering placeholder that keeps the final layout so content updates in place. */
+export function Skeleton({ width = '100%', height = 14, radius: r = 8, style }: { width?: DimensionValue; height?: number; radius?: number; style?: StyleProp<ViewStyle> }) {
+  const t = useTokens();
+  const pulse = useRef(new Animated.Value(0.55)).current;
+  useEffect(() => {
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(pulse, { toValue: 1, duration: 700, useNativeDriver: true }),
+      Animated.timing(pulse, { toValue: 0.55, duration: 700, useNativeDriver: true }),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+  return <Animated.View accessibilityElementsHidden style={[{ width, height, borderRadius: r, backgroundColor: t.sunken, opacity: pulse }, style]} />;
+}
+
+export function OfflineStrip({ message = "You're offline. Showing what's saved on this phone." }: { message?: string }) {
+  const t = useTokens();
+  return (
+    <View accessibilityRole="alert" style={[styles.offline, { backgroundColor: t.ink }]}>
+      <Icon name="wifioff" size={16} color={t.foundation} />
+      <Text style={[type.foot, { color: t.foundation, fontWeight: '600' }]}>{message}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  tag: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 24, paddingHorizontal: 9, borderRadius: radius.chip, alignSelf: 'flex-start' },
+  banner: { flexDirection: 'row', gap: 10, alignItems: 'flex-start', padding: 12, paddingHorizontal: 14, borderRadius: 14 },
+  state: { alignItems: 'center', paddingTop: 28, paddingHorizontal: 8, paddingBottom: 8 },
+  orb: { width: 96, height: 96, borderRadius: 48, alignItems: 'center', justifyContent: 'center', marginBottom: 20 },
+  ring: { position: 'absolute', top: -6, left: -6, right: -6, bottom: -6, borderRadius: 60, borderWidth: 2.5, borderColor: 'transparent' },
+  archEmpty: { width: 120, height: 150, borderTopLeftRadius: 60, borderTopRightRadius: 60, borderBottomLeftRadius: 16, borderBottomRightRadius: 16, alignItems: 'center', justifyContent: 'center', marginBottom: 22 },
+  offline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 7, paddingHorizontal: 12 },
+});

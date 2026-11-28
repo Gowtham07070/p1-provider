@@ -1,17 +1,50 @@
-import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { AccessibilityInfo, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Field, ScreenHeader } from '@/components/common/UI';
-import { spacing, useTheme } from '@/constants/theme';
+import { useRef, useState } from 'react';
+import { AccessibilityInfo, Keyboard } from 'react-native';
 import { useAuth } from '@/providers/AuthProvider';
 import { friendlyError } from '@/services/api';
+import { Banner, Button, Field, Screen } from '@/ui';
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function Login() {
-  const { colors } = useTheme(); const { signIn } = useAuth();
-  const [email,setEmail]=useState(''); const [password,setPassword]=useState(''); const [visible,setVisible]=useState(false); const [saving,setSaving]=useState(false); const [errors,setErrors]=useState<{email?:string;password?:string;server?:string}>({});
-  const submit=async()=>{if(saving)return;const next={email:/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())?undefined:'Enter a valid email address.',password:password?'':'Enter your password.'};setErrors(next);if(next.email||next.password){void AccessibilityInfo.announceForAccessibility('Please correct the highlighted fields.');return}Keyboard.dismiss();setSaving(true);try{await signIn(email.trim(),password);router.replace('/(tabs)/dashboard')}catch(cause){const server=friendlyError(cause);setErrors({server});void AccessibilityInfo.announceForAccessibility(`Could not sign in. ${server}`)}finally{setSaving(false)}};
-  return <SafeAreaView style={[s.safe,{backgroundColor:colors.background}]}><KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} style={s.flex}><ScrollView contentContainerStyle={s.form} keyboardShouldPersistTaps="handled"><ScreenHeader title="Welcome back" detail="Sign in to your Keystone Partner workspace."/><Field label="Email" accessibilityHint="Enter the email used for your partner account" value={email} error={errors.email} onChangeText={(value)=>{setEmail(value);setErrors((current)=>({...current,email:undefined,server:undefined}))}} keyboardType="email-address" autoCapitalize="none" autoComplete="email" returnKeyType="next"/><View style={s.password}><Field label="Password" accessibilityHint="Enter your account password" value={password} error={errors.password} onChangeText={(value)=>{setPassword(value);setErrors((current)=>({...current,password:undefined,server:undefined}))}} secureTextEntry={!visible} autoComplete="current-password" returnKeyType="done" onSubmitEditing={()=>void submit()}/><Pressable accessibilityRole="button" accessibilityLabel={visible?'Hide password':'Show password'} accessibilityHint="Changes whether the password is visible" hitSlop={10} onPress={()=>setVisible(!visible)} style={s.eye}><Ionicons name={visible?'eye-off-outline':'eye-outline'} size={22} color={colors.secondary}/></Pressable></View>{errors.server?<Text accessibilityRole="alert" style={{color:colors.danger}}>{errors.server}</Text>:null}<Pressable accessibilityRole="link" onPress={()=>router.push('/(auth)/forgot-password')} style={s.linkButton}><Text style={{color:colors.primary,fontWeight:'700'}}>Forgot password?</Text></Pressable><Button title={saving?'Signing in…':'Partner sign in'} disabled={saving} onPress={()=>void submit()}/><Pressable accessibilityRole="link" onPress={()=>router.replace('/(auth)/register')} style={s.linkButton}><Text style={{color:colors.secondary}}>New partner? <Text style={{color:colors.primary,fontWeight:'700'}}>Create an account</Text></Text></Pressable></ScrollView></KeyboardAvoidingView></SafeAreaView>;
+  const { signIn } = useAuth();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [errors, setErrors] = useState<{ email?: string; password?: string; server?: string }>({});
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const passwordRef = useRef<React.ComponentRef<typeof Field>>(null);
+
+  const submit = async () => {
+    if (lock.current) return;
+    const next = { email: EMAIL.test(email.trim()) ? undefined : 'Enter your business email.', password: password ? undefined : 'Enter your password.' };
+    setErrors(next);
+    if (next.email || next.password) { void AccessibilityInfo.announceForAccessibility('Check the highlighted fields.'); return; }
+    lock.current = true; setBusy(true); Keyboard.dismiss();
+    try { await signIn(email.trim().toLowerCase(), password); router.replace('/(tabs)/dashboard'); }
+    catch (cause) { const server = friendlyError(cause); setErrors({ server }); void AccessibilityInfo.announceForAccessibility(`Could not sign in. ${server}`); }
+    finally { lock.current = false; setBusy(false); }
+  };
+
+  return (
+    <Screen
+      header={{ kind: 'back', backLabel: 'Back', title: 'Sign in', sub: 'Your leads and bookings are waiting.' }}
+      footer={<Button label="Sign in" onPress={() => void submit()} busy={busy} />}
+    >
+      {errors.server ? <Banner tone="bad" icon="alert">{errors.server}</Banner> : null}
+      <Field
+        label="Business email" value={email} error={errors.email}
+        onChangeText={v => { setEmail(v); setErrors(e => ({ ...e, email: undefined, server: undefined })); }}
+        keyboardType="email-address" autoCapitalize="none" autoComplete="email" textContentType="emailAddress"
+        returnKeyType="next" onSubmitEditing={() => passwordRef.current?.focus()}
+      />
+      <Field
+        ref={passwordRef} label="Password" value={password} error={errors.password} secureToggle
+        onChangeText={v => { setPassword(v); setErrors(e => ({ ...e, password: undefined, server: undefined })); }}
+        autoComplete="current-password" textContentType="password" returnKeyType="go" onSubmitEditing={() => void submit()}
+      />
+      <Button label="Forgot password?" variant="ghost" block={false} onPress={() => router.push('/(auth)/forgot-password')} style={{ marginTop: 8 }} />
+    </Screen>
+  );
 }
-const s=StyleSheet.create({safe:{flex:1},flex:{flex:1},form:{flexGrow:1,justifyContent:'center',padding:spacing.xxl,gap:spacing.lg},password:{position:'relative'},eye:{position:'absolute',right:14,bottom:3,minHeight:44,minWidth:44,alignItems:'center',justifyContent:'center'},linkButton:{minHeight:44,justifyContent:'center',alignItems:'center'}});

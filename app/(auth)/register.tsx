@@ -1,18 +1,77 @@
-import { Ionicons } from '@expo/vector-icons';
-import { zodResolver } from '@hookform/resolvers/zod';
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { Controller, useForm } from 'react-hook-form';
-import { AccessibilityInfo, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { AccessibilityInfo, Keyboard, Linking, Text } from 'react-native';
 import { z } from 'zod';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Field, ScreenHeader } from '@/components/common/UI';
-import { spacing, useTheme } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
 import { friendlyError } from '@/services/api';
+import { Banner, Button, Field, Screen, useTokens } from '@/ui';
 
-const schema=z.object({fullName:z.string().trim().min(2,'Please enter your full name.'),businessName:z.string().trim().min(2,'Please enter your business name.'),email:z.string().trim().email('Enter a valid email address.'),phone:z.string().trim().min(1,'Phone number is required.').refine(value=>/^[6-9]\d{9}$/.test(value.replace(/\s/g,'')),'Enter a valid 10-digit Indian mobile number.'),password:z.string().min(8,'Password must be at least 8 characters.').max(128,'Password must be at most 128 characters.'),confirm:z.string().min(8,'Confirm your password.')}).refine((value)=>value.password===value.confirm,{path:['confirm'],message:'Passwords do not match.'});
-type Form=z.infer<typeof schema>; const fields=[['fullName','Full name'],['businessName','Business name'],['email','Email'],['phone','Phone number *'],['password','Password'],['confirm','Confirm password']] as const;
+const TERMS_URL = process.env.EXPO_PUBLIC_PARTNER_TERMS_URL;
+const schema = z.object({
+  fullName: z.string().trim().min(2, 'Enter your full name.'),
+  businessName: z.string().trim().min(2, 'Enter your business name.'),
+  email: z.string().trim().email('Enter a valid business email.'),
+  phone: z.string().trim().min(1, 'Mobile number is required.').refine(value => /^[6-9]\d{9}$/.test(value.replace(/\s/g, '')), 'Enter a valid 10-digit Indian mobile number.'),
+  password: z.string().min(8, 'Password must be at least 8 characters.').max(128, 'Password must be at most 128 characters.'),
+});
+type Form = z.infer<typeof schema>;
+type Errors = Partial<Record<keyof Form, string>>;
 
-export default function Register(){const {colors}=useTheme();const {register:signup}=useAuth();const [visible,setVisible]=useState<Record<string,boolean>>({});const [serverError,setServerError]=useState('');const {control,handleSubmit,formState:{errors,isSubmitting}}=useForm<Form>({resolver:zodResolver(schema),defaultValues:{fullName:'',businessName:'',email:'',phone:'',password:'',confirm:''}});const submit=async(value:Form)=>{setServerError('');try{await signup({name:value.fullName.trim(),businessName:value.businessName.trim(),email:value.email.trim(),phone:value.phone.replace(/\s/g,''),password:value.password,confirmPassword:value.confirm});router.replace('/(onboarding)')}catch(cause){const message=friendlyError(cause);setServerError(message);void AccessibilityInfo.announceForAccessibility(`Could not create account. ${message}`)}};const invalid=()=>void AccessibilityInfo.announceForAccessibility('Please correct the highlighted registration fields.');return <SafeAreaView style={[s.safe,{backgroundColor:colors.background}]}><KeyboardAvoidingView style={s.safe} behavior={Platform.OS==='ios'?'padding':undefined}><ScrollView contentContainerStyle={s.form} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}><ScreenHeader title="Become a partner" detail="Create your Keystone Partner account."/>{fields.map(([name,label])=>{const password=name==='password'||name==='confirm';return <Controller key={name} control={control} name={name} render={({field:{onChange,onBlur,value}})=><View style={password?s.passwordField:undefined}><Field label={label} value={value} error={errors[name]?.message} onChangeText={(text)=>{onChange(text);setServerError('')}} onBlur={onBlur} secureTextEntry={password&&!visible[name]} autoCapitalize={name==='email'?'none':password?'none':'words'} keyboardType={name==='email'?'email-address':name==='phone'?'phone-pad':'default'} autoComplete={name==='email'?'email':name==='phone'?'tel':name==='password'?'new-password':'off'} returnKeyType={name==='confirm'?'done':'next'}/>{password?<Pressable accessibilityRole="button" accessibilityLabel={visible[name]?'Hide password':'Show password'} hitSlop={10} onPress={()=>setVisible((current)=>({...current,[name]:!current[name]}))} style={s.eye}><Ionicons name={visible[name]?'eye-off-outline':'eye-outline'} size={22} color={colors.secondary}/></Pressable>:null}</View>}/>})}{serverError?<Text accessibilityRole="alert" style={{color:colors.danger}}>{serverError}</Text>:null}<Button title={isSubmitting?'Creating partner account…':'Create partner account'} disabled={isSubmitting} onPress={handleSubmit(submit,invalid)}/><Pressable accessibilityRole="link" onPress={()=>router.replace('/(auth)/login')} style={s.link}><Text style={{color:colors.secondary}}>Already a partner? <Text style={{color:colors.primary,fontWeight:'700'}}>Sign in</Text></Text></Pressable></ScrollView></KeyboardAvoidingView></SafeAreaView>}
-const s=StyleSheet.create({safe:{flex:1},form:{gap:spacing.md,padding:spacing.xxl,paddingVertical:spacing.xxxl},passwordField:{position:'relative'},eye:{position:'absolute',right:14,bottom:3,minHeight:44,minWidth:44,alignItems:'center',justifyContent:'center'},link:{minHeight:44,alignItems:'center',justifyContent:'center'}});
+/** 9900123456 → "99001 23456". */
+const formatMobile = (raw: string) => {
+  const digits = raw.replace(/\D/g, '').replace(/^91(?=\d{10})/, '').slice(0, 10);
+  return digits.length > 5 ? `${digits.slice(0, 5)} ${digits.slice(5)}` : digits;
+};
+
+export default function Register() {
+  const t = useTokens();
+  const { register: signup } = useAuth();
+  const [form, setForm] = useState<Form>({ fullName: '', businessName: '', email: '', phone: '', password: '' });
+  const [errors, setErrors] = useState<Errors>({});
+  const [serverError, setServerError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const refs = { businessName: useRef<React.ComponentRef<typeof Field>>(null), email: useRef<React.ComponentRef<typeof Field>>(null), phone: useRef<React.ComponentRef<typeof Field>>(null), password: useRef<React.ComponentRef<typeof Field>>(null) };
+  const set = (key: keyof Form) => (value: string) => { setForm(f => ({ ...f, [key]: key === 'phone' ? formatMobile(value) : value })); setErrors(e => ({ ...e, [key]: undefined })); setServerError(''); };
+
+  const submit = async () => {
+    if (lock.current) return;
+    const parsed = schema.safeParse(form);
+    if (!parsed.success) {
+      const next: Errors = {};
+      for (const issue of parsed.error.issues) { const key = issue.path[0] as keyof Form; next[key] ??= issue.message; }
+      setErrors(next);
+      void AccessibilityInfo.announceForAccessibility('Check the highlighted fields.');
+      return;
+    }
+    lock.current = true; setBusy(true); Keyboard.dismiss();
+    try {
+      // One password field with a show control, so the confirmation is the same value.
+      await signup({ name: form.fullName.trim(), businessName: form.businessName.trim(), email: form.email.trim().toLowerCase(), phone: form.phone.replace(/\s/g, ''), password: form.password, confirmPassword: form.password });
+      router.replace('/(onboarding)');
+    } catch (cause) {
+      const message = friendlyError(cause);
+      setServerError(message);
+      void AccessibilityInfo.announceForAccessibility(`Could not create account. ${message}`);
+    } finally { lock.current = false; setBusy(false); }
+  };
+
+  return (
+    <Screen
+      header={{ kind: 'back', backLabel: 'Back', title: 'Become a partner', sub: 'Create your account, then set up your business. Our team checks every partner before they go live.' }}
+      footer={<>
+        <Button label="Create account" onPress={() => void submit()} busy={busy} />
+        <Text style={{ fontSize: 12, lineHeight: 17, color: t.secondary, textAlign: 'center' }}>
+          By continuing you agree to the {TERMS_URL ? <Text accessibilityRole="link" onPress={() => void Linking.openURL(TERMS_URL)} style={{ color: t.link }}>Partner terms</Text> : 'Partner terms'}.
+        </Text>
+      </>}
+    >
+      {serverError ? <Banner tone="bad" icon="alert">{serverError}</Banner> : null}
+      <Field label="Your name" value={form.fullName} error={errors.fullName} onChangeText={set('fullName')} autoComplete="name" textContentType="name" autoCapitalize="words" returnKeyType="next" onSubmitEditing={() => refs.businessName.current?.focus()} />
+      <Field ref={refs.businessName} label="Business name" value={form.businessName} error={errors.businessName} onChangeText={set('businessName')} autoCapitalize="words" returnKeyType="next" onSubmitEditing={() => refs.email.current?.focus()} />
+      <Field ref={refs.email} label="Business email" value={form.email} error={errors.email} onChangeText={set('email')} keyboardType="email-address" autoCapitalize="none" autoComplete="email" textContentType="emailAddress" returnKeyType="next" onSubmitEditing={() => refs.phone.current?.focus()} />
+      <Field ref={refs.phone} label="Mobile number" prefix="+91" value={form.phone} error={errors.phone} hint="Customers who book you can reach you on this number." onChangeText={set('phone')} keyboardType="phone-pad" autoComplete="tel-national" textContentType="telephoneNumber" maxLength={11} returnKeyType="next" onSubmitEditing={() => refs.password.current?.focus()} />
+      <Field ref={refs.password} label="Password" value={form.password} error={errors.password} secureToggle hint="At least 8 characters." onChangeText={set('password')} autoComplete="new-password" textContentType="newPassword" returnKeyType="go" onSubmitEditing={() => void submit()} />
+    </Screen>
+  );
+}

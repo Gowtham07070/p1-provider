@@ -1,28 +1,78 @@
-import { router } from 'expo-router';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, ScreenHeader } from '@/components/common/UI';
-import { spacing, useTheme } from '@/constants/theme';
+import { router, useFocusEffect, type Href } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { useAuth } from '@/providers/AuthProvider';
+import { friendlyError } from '@/services/api';
+import { providerProfile, type ProviderSelf } from '@/services/provider-profile';
+import { providerVerification, type VerificationDocument } from '@/services/provider-verification';
+import { verificationView } from '@/services/provider-readiness.mjs';
+import { Banner, Button, Cell, Group, Screen, Skeleton, Tag, type IconName, type Tone } from '@/ui';
 
-export default function Onboarding(){
-  const {colors}=useTheme();
-  return <SafeAreaView style={[styles.safe,{backgroundColor:colors.background}]} edges={['top']}>
-    <ScrollView contentContainerStyle={styles.content}>
-      <ScreenHeader eyebrow="PARTNER ONBOARDING" title="Set up your business" detail="Complete your profile, coverage and compliance review before customers can find you."/>
-      <Card>
-        <Text style={[styles.heading,{color:colors.text}]}>Prepare your verified listing</Text>
-        <Text style={[styles.note,{color:colors.secondary}]}>Saving business details or submitting documents does not automatically publish your provider profile. Check the actual review status below.</Text>
-      </Card>
-      <Button title="1. Business details" onPress={()=>router.push('/(onboarding)/business' as never)}/>
-      <Button title="2. Business GPS location" tone="outline" onPress={()=>router.push('/(onboarding)/location' as never)}/>
-      <Button title="3. Services & coverage" tone="outline" onPress={()=>router.push('/(onboarding)/services' as never)}/>
-      <Button title="4. Portfolio & verification uploads" tone="outline" onPress={()=>router.push('/(onboarding)/media' as never)}/>
-      <Button title="5. Check verification status" tone="outline" onPress={()=>router.push('/(onboarding)/verification' as never)}/>
-      <Button title="Continue to dashboard" tone="outline" onPress={()=>router.replace('/(tabs)/dashboard')}/>
-    </ScrollView>
-  </SafeAreaView>;
+type Step = { key: string; title: string; sub: string; href: Href; icon: IconName; state?: 'done' | 'fix' | 'waiting' | 'todo' };
+
+/**
+ * Business setup checklist (v2 "Set up your business"). A step is marked only when the backend says so;
+ * steps the app can't check yet show no status rather than a guess.
+ */
+export default function Setup() {
+  const { user } = useAuth();
+  const [profile, setProfile] = useState<ProviderSelf | null>(null);
+  const [records, setRecords] = useState<VerificationDocument[] | null>(null);
+  const [published, setPublished] = useState<boolean | null>(null);
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+
+  useFocusEffect(useCallback(() => {
+    const controller = new AbortController();
+    setError('');
+    void (async () => {
+      try {
+        const mine = await providerProfile.mine(controller.signal);
+        if (controller.signal.aborted) return;
+        setProfile(mine);
+        const [rows, live] = await Promise.all([
+          providerVerification.records(mine.id, controller.signal),
+          providerVerification.published(mine.id, controller.signal),
+        ]);
+        if (!controller.signal.aborted) { setRecords(rows); setPublished(live); }
+      } catch (cause) { if (!controller.signal.aborted) setError(friendlyError(cause)); }
+    })();
+    return () => controller.abort();
+  }, [user?.id, reload]));
+
+  const loading = !profile && !error;
+  const located = profile ? Number.isFinite(profile.latitude) && Number.isFinite(profile.longitude) : false;
+  const docState: Step['state'] = !records ? undefined
+    : !records.length ? 'todo'
+    : records.some(r => /REJECTED|DECLINED/i.test(r.status)) ? 'fix'
+    : records.every(r => /APPROVED|VERIFIED/i.test(r.status)) ? 'done' : 'waiting';
+  const steps: Step[] = [
+    { key: 'business', title: 'Business details', sub: profile?.businessName ? `${profile.businessName}. About and starting price` : 'Name, about and starting price', href: '/(onboarding)/business' as Href, icon: 'edit' },
+    { key: 'location', title: 'Location', sub: located ? [profile?.address, profile?.city].filter(Boolean).join(', ') || 'Location saved' : 'Pin your business on the map', href: '/(onboarding)/location' as Href, icon: 'pin', state: profile ? (located ? 'done' : 'todo') : undefined },
+    { key: 'services', title: 'Services and areas', sub: profile?.areas?.length ? `${profile.areas.length} area${profile.areas.length === 1 ? '' : 's'} covered` : 'What you offer and where you work', href: '/(onboarding)/services' as Href, icon: 'sparkle', state: profile ? (profile.areas?.length ? 'done' : 'todo') : undefined },
+    { key: 'media', title: 'Portfolio and documents', sub: 'Photos of your work, ID, business proof and bank account', href: '/(onboarding)/media' as Href, icon: 'image', state: docState },
+    { key: 'verification', title: 'Review status', sub: 'See what our team has checked', href: '/(onboarding)/verification' as Href, icon: 'shield' },
+  ];
+  const view = records && published !== null ? verificationView(records, published) : null;
+  const next = steps.find(s => s.state === 'todo' || s.state === 'fix');
+
+  return (
+    <Screen
+      header={{ kind: 'back', backLabel: 'Today', onBack: () => router.replace('/(tabs)/dashboard'), title: 'Set up your business', sub: 'Finish these steps so customers can find you. You can save and come back.' }}
+      footer={next ? <Button label={`Continue with ${next.title.toLowerCase()}`} onPress={() => router.push(next.href)} /> : <Button label="Go to Today" variant="secondary" onPress={() => router.replace('/(tabs)/dashboard')} />}
+    >
+      {error ? <Banner tone="bad" icon="alert" title="Your setup didn’t load" action={<Button label="Try again" size="sm" variant="secondary" onPress={() => setReload(n => n + 1)} />}>{error}</Banner> : null}
+      {view ? <Banner tone={view.tone === 'success' ? 'ok' : 'warn'} icon={view.tone === 'success' ? 'shield' : 'clock'} title={view.label}>{view.detail}</Banner> : loading ? <Skeleton height={64} radius={14} /> : null}
+      <Group style={{ marginTop: 16 }}>
+        {steps.map(step => <Cell key={step.key} icon={step.state === 'done' ? 'check' : step.state === 'fix' ? 'alert' : step.icon} tone={toneFor(step.state)} title={step.title} sub={step.sub} trailing={tagFor(step.state)} onPress={() => router.push(step.href)} />)}
+      </Group>
+    </Screen>
+  );
 }
-const styles=StyleSheet.create({
-  safe:{flex:1},content:{padding:spacing.xxl,paddingBottom:spacing.xxl,gap:spacing.lg,flexGrow:1},
-  heading:{fontSize:17,fontWeight:'800'},note:{fontSize:14,lineHeight:21}
-});
+
+function toneFor(state: Step['state']): Tone { return state === 'done' ? 'ok' : state === 'fix' ? 'bad' : state === 'waiting' ? 'warn' : 'brand'; }
+function tagFor(state: Step['state']) {
+  if (state === 'fix') return <Tag label="Fix" tone="bad" />;
+  if (state === 'waiting') return <Tag label="In review" tone="warn" />;
+  if (state === 'todo') return <Tag label="To do" />;
+  return undefined;
+}
