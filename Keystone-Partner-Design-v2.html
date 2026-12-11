@@ -598,6 +598,30 @@ button.cell:active{background:var(--press)}
 .launching .welcome .fade{opacity:0;transform:translateY(10px)}
 .launching .welcome .logo{transition:none}
 .welcome .logo{transition:transform .7s var(--ease-out)}
+.native-form-logo{display:flex;justify-content:center;margin:4px 0 10px}
+.native-form-logo .logo{width:84px;height:84px;border-radius:20px}
+.native-auth-preview{display:flex;align-items:center;justify-content:center;gap:8px;font-size:11px;color:var(--secondary)}
+.native-auth-preview select{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--separator);border-radius:8px;padding:4px}
+.native-auth-progress{position:absolute;inset:0;z-index:25;display:grid;place-items:center;text-align:center;isolation:isolate;overflow:hidden;background:transparent}
+.native-auth-backdrop{position:absolute;inset:0;background:var(--foundation);z-index:0}
+.native-auth-progress .native-auth-stage{position:absolute;inset:0;z-index:1;padding:0 24px;pointer-events:none}
+.native-auth-progress .native-auth-mark{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);margin:0}
+.native-auth-progress .native-auth-stage h2{position:absolute;top:calc(50% + 89px);left:24px;right:24px}
+.native-auth-progress .native-auth-stage p{position:absolute;top:calc(50% + 126px);left:24px;right:24px;margin:0}
+.native-auth-logo-slot{width:96px;height:96px}
+.native-auth-moving-logo{position:absolute;left:0;top:0;width:96px;height:96px;border-radius:22px;z-index:2;transform-origin:center;pointer-events:none;will-change:transform}
+.native-auth-mark{width:142px;height:142px;position:relative;display:grid;place-items:center}
+.native-auth-ring{position:absolute;inset:0;box-sizing:border-box;border:2px solid var(--separator);border-top-color:var(--link);border-right-color:var(--link);border-radius:71px;animation:native-auth-spin 1.6s linear infinite}
+.native-auth-tick{position:absolute;right:1px;bottom:1px;width:43px;height:43px;border:3px solid var(--foundation);border-radius:22px;background:var(--link);color:#fff;display:grid;place-items:center;opacity:0}
+.native-auth-tick svg{width:23px;height:23px;stroke-width:2.7}
+.native-auth-progress.success .native-auth-ring{animation:none;border-color:var(--link)}
+.native-auth-progress.success .native-auth-tick{opacity:1}
+.native-auth-progress.failure .native-auth-ring{animation:none;border-color:var(--danger)}
+.native-auth-progress.failure .native-auth-tick{opacity:1;background:var(--danger);color:#fff}
+.native-auth-stage h2{font-size:25px;line-height:29px;letter-spacing:-.7px;font-weight:700;margin:0}
+.native-auth-stage p{font-size:13px;line-height:19px;color:var(--secondary)}
+.native-auth-note{position:absolute;z-index:1;bottom:24px;font-size:10px;color:var(--secondary)}
+@keyframes native-auth-spin{to{transform:rotate(360deg)}}
 
 /* Utility */
 .mt8{margin-top:8px}.mt12{margin-top:12px}.mt16{margin-top:16px}.mt20{margin-top:20px}.mt24{margin-top:24px}
@@ -830,9 +854,115 @@ function render(phone, name, animate){
   if (spec.after) spec.after(phone);
 }
 
+/* Shared logo motion matches the customer auth transition (850ms forward / 760ms back). */
+const motionReduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const authFormNames = ['SignIn','Join'];
+const motionLogo = phone => phone.querySelector('.native-form-logo .logo,.welcome .logo,.brandbar .logo');
+const nativeEase = 'cubic-bezier(.33,0,.2,1)';
 function go(phone, name){
-  if (!SCREENS[name]) return;
+  if (!SCREENS[name] || phone.dataset.logoBusy==='true' || phone.dataset.authBusy==='true') return;
+  const old=phone.dataset.screen;
+  const forward=old==='Launch'&&authFormNames.includes(name);
+  const back=authFormNames.includes(old)&&name==='Launch';
+  if((forward||back)&&!motionReduce()){
+    const source=motionLogo(phone), from=source?.getBoundingClientRect();
+    render(phone,name,false);
+    const target=motionLogo(phone);
+    if(!from||!target)return;
+    const to=target.getBoundingClientRect(), ratio=phone.getBoundingClientRect().width/phone.offsetWidth;
+    const dx=(from.x+from.width/2-to.x-to.width/2)/ratio,dy=(from.y+from.height/2-to.y-to.height/2)/ratio;
+    phone.dataset.logoBusy='true';
+    const move=target.animate([{transform:`translate(${dx}px,${dy}px) scale(${from.width/to.width})`},{transform:'none'}],{duration:back?760:850,easing:back?'cubic-bezier(.22,.72,.28,1)':nativeEase});
+    const fade=back?phone.querySelectorAll('.welcome .fade'):phone.querySelectorAll('.navbar,.large-title,.scroll>.field,.scroll>[data-auth-error],.actionbar');
+    fade.forEach(e=>e.animate([{opacity:0},{opacity:1}],{delay:back?240:500,duration:back?420:280,fill:'backwards',easing:'ease-out'}));
+    const finish=()=>{delete phone.dataset.logoBusy;};move.finished.then(finish,finish);
+    return;
+  }
   render(phone, name, true);
+}
+
+function authInlineError(phone,message,fieldKey){
+  const area=phone.querySelector('[data-auth-error]');
+  if(area)area.innerHTML=`<div class="banner bad" role="alert">${ic('alert')}<div>${esc(message)}</div></div>`;
+  if(fieldKey)phone.querySelector('[data-auth-'+fieldKey+']')?.focus();
+}
+function validAuthEmail(phone){
+  const value=phone.querySelector('[data-auth-email]')?.value.trim()||'';
+  if(!/^\S+@\S+\.\S+$/.test(value)||value.length>254){authInlineError(phone,'Enter a valid business email address.','email');return false;}
+  return true;
+}
+function previewPartnerAuth(phone,mode){
+  if(phone.dataset.authBusy==='true')return;
+  if(mode==='join'){
+    const name=phone.querySelector('[data-auth-name]').value.trim();
+    if(!name||!/[A-Za-z]/.test(name)||name.length>120){authInlineError(phone,'Enter your full name, including at least one letter.','name');return;}
+    const business=phone.querySelector('[data-auth-business]').value.trim();
+    if(!business||business.length>120){authInlineError(phone,'Enter your business name.','business');return;}
+  }
+  if(!validAuthEmail(phone))return;
+  if(mode==='join'&&!/^[6-9]\d{9}$/.test(phone.querySelector('[data-auth-phone]').value.replace(/\s/g,''))){authInlineError(phone,'Enter a valid 10-digit Indian mobile number.','phone');return;}
+  const password=phone.querySelector('[data-auth-password]').value;
+  if(!password||(mode==='join'&&(password.length<8||password.length>128))){authInlineError(phone,mode==='join'?'Password must be 8–128 characters long.':'Enter your password.','password');return;}
+  if(mode==='join'){
+    const confirmation=phone.querySelector('[data-auth-confirm]').value;
+    if(!confirmation){authInlineError(phone,'Confirm your password.','confirm');return;}
+    if(confirmation!==password){authInlineError(phone,'Passwords do not match.','confirm');return;}
+  }
+  phone.querySelector('[data-auth-error]').innerHTML='';
+  const outcome=phone.querySelector('.native-auth-preview select').value;
+  const vp=phone.querySelector('.viewport'),base=vp.querySelector('.screen'),source=motionLogo(phone);
+  if(!source)return;
+  const scroll=source.closest('.scroll');if(scroll)scroll.scrollTop=0;
+  const reduced=motionReduce(),duration=reduced?0:850;
+  const overlay=document.createElement('div');
+  overlay.className='native-auth-progress';overlay.setAttribute('role','status');overlay.setAttribute('aria-live','polite');
+  overlay.innerHTML=`<div class="native-auth-backdrop"></div><div class="native-auth-stage"><div class="native-auth-mark"><div class="native-auth-ring"></div><div class="native-auth-logo-slot" aria-hidden="true"></div><div class="native-auth-tick">${ic('check')}</div></div><h2>${mode==='join'?'Creating your partner account':'Signing you in'}</h2><p>${mode==='join'?'Preparing your business setup…':'Connecting securely to Keystone Partner…'}</p></div><small class="native-auth-note">Design preview · no account request is sent</small><div class="logo native-auth-moving-logo" role="img" aria-label="Keystone Partner"></div>`;
+  phone.dataset.authBusy='true';base.inert=true;phone.append(overlay);
+  const moving=overlay.querySelector('.native-auth-moving-logo'),slot=overlay.querySelector('.native-auth-logo-slot'),backdrop=overlay.querySelector('.native-auth-backdrop');
+  const decorations=[overlay.querySelector('.native-auth-stage'),overlay.querySelector('.native-auth-note')];
+  const bounds=el=>{const r=el.getBoundingClientRect(),root=overlay.getBoundingClientRect(),scale=root.width/overlay.offsetWidth;return {x:(r.left+r.width/2-root.left)/scale,y:(r.top+r.height/2-root.top)/scale,size:r.width/scale};};
+  const transform=r=>`translate(${r.x-48}px,${r.y-48}px) scale(${r.size/96})`;
+  const animate=async(el,frames,ms,easing=nativeEase)=>{if(!ms){Object.assign(el.style,frames.at(-1));return;}const a=el.animate(frames,{duration:ms,easing,fill:'forwards'});try{await a.finished;}catch{}Object.assign(el.style,frames.at(-1));a.cancel();};
+  const move=(from,to,ms,ease)=>animate(moving,[{transform:transform(from)},{transform:transform(to)}],ms,ease);
+  const fade=(els,from,to,ms)=>Promise.all(els.map(el=>animate(el,[{opacity:from},{opacity:to}],ms)));
+  const wait=ms=>new Promise(r=>setTimeout(r,ms));
+  const origin=bounds(source),center=bounds(slot);
+  moving.style.transform=transform(origin);source.style.visibility='hidden';
+  const release=()=>{overlay.remove();const active=vp.querySelector('.screen');if(active)active.inert=false;delete phone.dataset.authBusy;};
+  const run=async()=>{
+    await Promise.all([move(origin,center,duration),fade([backdrop],0,1,reduced?0:420),fade(decorations,0,1,reduced?0:460)]);
+    await wait(reduced?100:850);
+    const tick=overlay.querySelector('.native-auth-tick');
+    if(outcome==='error'){
+      overlay.classList.add('failure');
+      overlay.querySelector('h2').textContent=mode==='join'?'Unable to create partner account':'Sign-in unsuccessful';
+      overlay.querySelector('p').textContent='Returning to your form…';
+      tick.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
+      await wait(reduced?0:280);
+      authInlineError(phone,mode==='join'?'We couldn’t create your partner account. Check your connection and try again.':'Something went wrong. Check your details or connection and try again.');
+      await Promise.all([move(center,bounds(source),reduced?0:760,'cubic-bezier(.22,.72,.28,1)'),fade([backdrop],1,0,reduced?0:760),fade(decorations,1,0,reduced?0:360)]);
+      source.style.visibility='';release();return;
+    }
+    overlay.classList.add('success');
+    overlay.querySelector('h2').textContent=mode==='join'?'Welcome to Keystone Partner':'Welcome back';
+    overlay.querySelector('p').textContent=mode==='join'?'Let’s set up your business.':'You’re securely signed in.';
+    if(!reduced)tick.animate([{opacity:0,transform:'scale(.5)'},{opacity:1,transform:'scale(1.05)'},{opacity:1,transform:'scale(1)'}],{duration:320,easing:'ease-out'});
+    await wait(reduced?0:600);
+    const destinationScreen='Today';
+    render(phone,destinationScreen,false);
+    const destination=motionLogo(phone);
+    if(destination){
+      destination.style.visibility='hidden';
+      const reveal=[...vp.querySelectorAll('.brandbar .wordmark,.brandbar>.icon-btn,.scroll,.tabbar')];
+      reveal.forEach(el=>el.style.opacity='0');
+      await Promise.all([move(center,bounds(destination),duration),fade([backdrop],1,0,duration),fade(decorations,1,0,reduced?0:360),fade(reveal,0,1,reduced?0:600)]);
+      destination.style.visibility='';reveal.forEach(el=>el.style.opacity='');
+    }else{
+      await Promise.all([fade([moving,backdrop],1,0,reduced?0:520),fade(decorations,1,0,reduced?0:360)]);
+    }
+    release();
+  };
+  run().catch(()=>{const target=motionLogo(phone);if(target)target.style.visibility='';if(source.isConnected)source.style.visibility='';release();});
 }
 
 /* Delegated interactions inside phones */
@@ -857,6 +987,9 @@ document.addEventListener('click', e => {
 document.addEventListener('submit', e => { if (e.target.closest('.phone')) e.preventDefault(); });
 
 const ACTIONS = {
+  authSignIn(phone){previewPartnerAuth(phone,'signin');},
+  authJoin(phone){previewPartnerAuth(phone,'join');},
+  authReset(phone){if(validAuthEmail(phone))phone.querySelector('[data-auth-error]').innerHTML=`<div class="banner"><div>If a partner account uses this email, we’ve sent a password-reset link. (Preview only.)</div></div>`;},
   nextFromChoice(phone){ const sel = phone.querySelector('[data-next][aria-pressed="true"]'); go(phone, sel ? sel.dataset.next : 'Payments'); },
   appearance(phone, el){ setAppearance(el.dataset.mode); },
   markRead(phone){ state.unread = 0; document.querySelectorAll('.phone').forEach(p => render(p, p.dataset.screen)); },
@@ -925,24 +1058,27 @@ const ticketP = (o={}) => `<div class="ticket on-gradient"><div class="when"><di
 const expires = h => `<span class="tag ${h<12?'bad':'warn'}">${ic('clock')}${h} h left</span>`;
 
 /* ---------- 1. Join ---------- */
-def('Launch', { custom: () => `<div class="welcome"><div class="mark"><div class="logo" role="img" aria-label="Keystone Partner"></div><h1 class="fade">Grow your event business</h1><p class="fade">Get event leads from customers near you, send quotes and get paid, all from one app.</p><div class="trust fade"><span>${ic('users')}Customers in Bengaluru</span><span>${ic('lock')}Advances paid online</span></div></div><div class="acts fade"><button class="btn btn-primary" data-go="Join">Become a partner</button><button class="btn btn-secondary" data-go="SignIn">Sign in</button></div></div>` });
+def('Launch', { custom: () => `<div class="welcome"><div class="mark"><div class="logo" role="img" aria-label="Keystone Partner"></div><h1 class="fade">Grow your event business</h1><div class="trust fade"><span>${ic('users')}Customers in Bengaluru</span><span>${ic('lock')}Advances paid online</span></div></div><div class="acts fade"><button class="btn btn-primary" data-go="Join">Become a partner</button><button class="btn btn-secondary" data-go="SignIn">Sign in</button></div></div>` });
 
+const authFormLogo = () => `<div class="native-form-logo"><div class="logo" role="img" aria-label="Keystone Partner"></div></div>`;
+const authOutcome = () => `<label class="native-auth-preview">Preview result <select aria-label="Preview authentication result"><option value="success">Success</option><option value="error">Server error</option></select></label>`;
 def('SignIn', { back:['Back','Launch'], bell:false, title:'Sign in', sub:'Your leads and bookings are waiting.',
-  body: () => field('Business email', `<input type="email" value="hello@bloomstudio.in">`) + field('Password', `<input type="password" value="bloomstudio26"><button class="icon-btn" style="width:40px;height:40px" data-act="togglePw" aria-label="Show password">${ic('eye')}</button>`) + `<button class="btn btn-ghost mt8" style="justify-content:flex-start;width:auto">Forgot password?</button>`,
-  footer: () => `<button class="btn btn-primary" data-go="Today">Sign in</button>` });
+  body: () => authFormLogo() + `<div data-auth-error aria-live="polite"></div>` + field('Business email', `<input data-auth-email type="email" value="hello@bloomstudio.in" autocomplete="email">`) + field('Password', `<input data-auth-password type="password" value="bloomstudio26" autocomplete="current-password"><button class="icon-btn" style="width:40px;height:40px" data-act="togglePw" aria-label="Show password">${ic('eye')}</button>`) + `<button class="btn btn-ghost mt8" style="justify-content:flex-start;width:auto" data-act="authReset">Forgot password?</button>`,
+  footer: () => authOutcome() + `<button class="btn btn-primary" data-act="authSignIn">Sign in</button>` });
 
 def('Join', { back:['Back','Launch'], bell:false, title:'Become a partner', sub:'Create your account, then set up your business. Our team checks every partner before they go live.',
-  body: () => field('Your name', `<input value="Kavya Menon">`) + field('Business name', `<input value="The Bloom Studio">`) + field('Business email', `<input type="email" value="hello@bloomstudio.in">`) + field('Mobile number', `<span class="pre">+91</span><input type="tel" value="99001 23456">`, {hint:'Customers who book you can reach you on this number.'}) + field('Password', `<input type="password" value="bloomstudio26">`, {hint:'At least 8 characters.'}),
-  footer: () => `<button class="btn btn-primary" data-go="Setup">Create account</button><p class="fine">By continuing you agree to the <span class="link">Partner terms</span>.</p>` });
+  body: () => authFormLogo() + `<div data-auth-error aria-live="polite"></div>` + field('Your name', `<input data-auth-name value="Kavya Menon" autocomplete="name" maxlength="120">`) + field('Business name', `<input data-auth-business value="The Bloom Studio" maxlength="120">`) + field('Business email', `<input data-auth-email type="email" value="hello@bloomstudio.in" autocomplete="email">`) + field('Mobile number', `<span class="pre">+91</span><input data-auth-phone type="tel" inputmode="tel" maxlength="11" autocomplete="tel-national" value="99001 23456">`, {hint:'Customers who book you can reach you on this number.'}) + field('Password', `<input data-auth-password type="password" value="bloomstudio26" autocomplete="new-password" maxlength="128"><button class="icon-btn" style="width:40px;height:40px" data-act="togglePw" aria-label="Show password">${ic('eye')}</button>`, {hint:'At least 8 characters.'}) + field('Confirm password', `<input data-auth-confirm type="password" value="bloomstudio26" autocomplete="new-password" maxlength="128"><button class="icon-btn" style="width:40px;height:40px" data-act="togglePw" aria-label="Show password">${ic('eye')}</button>`),
+  after: phone => {const input=phone.querySelector('[data-auth-phone]');input.addEventListener('input',()=>{const digits=input.value.replace(/\D/g,'').replace(/^91(?=\d{10})/,'').slice(0,10);input.value=digits.length>5?digits.slice(0,5)+' '+digits.slice(5):digits;});},
+  footer: () => authOutcome() + `<button class="btn btn-primary" data-act="authJoin">Create account</button><p class="fine">By continuing you agree to the <span class="link">Partner terms</span>.</p>` });
 
 /* ---------- 2. Set up your business ---------- */
 const stepRow = (n, title, sub, st, go) => `<button class="cell" data-go="${go}"><span class="ic round ${st==='done'?'ok':st==='fix'?'bad':''}">${st==='done'?ic('check'):n}</span><span class="txt"><strong>${title}</strong><span>${sub}</span></span><span class="trail">${st==='done'?'':st==='fix'?'<span class="tag bad">Fix</span>':'<span class="tag">To do</span>'}${ic('chev','chev')}</span></button>`;
-def('Setup', { back:['Back','Join'], bell:false, title:'Set up your business', sub:'Finish these steps so customers can find you. You can save and come back.',
-  body: () => `<div class="stepper" aria-label="3 of 5 done"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></div><p class="step-label">3 of 5 done</p><div class="group mt16 match-list">${stepRow(1,'Business details','Name, about, starting price','done','BizDetails')}${stepRow(2,'Location and travel','Domlur, up to 25 km','done','Coverage')}${stepRow(3,'Services','Decor and styling','done','Services')}${stepRow(4,'Portfolio','Add at least 6 photos of your work','todo','Portfolio')}${stepRow(5,'Documents','ID, business proof and bank account','todo','Docs')}</div>`,
+def('Setup', { back:['Today','Today'], bell:false, title:'Set up your business', sub:'Finish these steps to help more customers discover your business. You can save and come back.',
+  body: () => `<div class="stepper" aria-label="3 of 5 done"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></div><p class="step-label">3 of 5 done</p><div class="group mt16 match-list">${stepRow(1,'Business details','Name, about, experience','done','BizDetails')}${stepRow(2,'Location and travel','Domlur, up to 25 km','done','Coverage')}${stepRow(3,'Services','Decor and styling','done','Services')}${stepRow(4,'Portfolio','Add at least 6 photos of your work','todo','Portfolio')}${stepRow(5,'Documents','ID, business proof and bank account','todo','Docs')}</div>`,
   footer: () => `<button class="btn btn-primary" data-go="Portfolio">Continue with portfolio</button>` });
 
 def('BizDetails', { back:['Setup','Setup'], bell:false, title:'Business details',
-  body: () => field('Business name', `<input value="The Bloom Studio">`) + field('What you do', `<textarea rows="4">Fresh-flower decor for weddings, anniversaries and family functions across Bengaluru. Marigold, rose and jasmine work is our speciality.</textarea>`, {hint:'Shown on your public profile. 160 of 400 characters.'}) + `<div class="two">` + field('Starting price', `<span class="pre">₹</span><input value="12,000" inputmode="numeric">`) + field('Years in business', `<input value="7" inputmode="numeric">`) + `</div>`,
+  body: () => field('Business name', `<input value="The Bloom Studio">`) + field('What you do', `<textarea rows="4">Fresh-flower decor for weddings, anniversaries and family functions across Bengaluru. Marigold, rose and jasmine work is our speciality.</textarea>`, {hint:'Shown on your public profile. 160 of 400 characters.'}) + field('Years in business', `<input value="7" inputmode="numeric">`),
   footer: () => `<button class="btn btn-primary" data-go="Setup">Save</button>` });
 
 def('Coverage', { back:['Setup','Setup'], bell:false, title:'Where you work', sub:'You only get leads for events inside this area.',
@@ -970,6 +1106,7 @@ def('InReview', { bell:false, body: () => `<div class="state" style="padding-top
 /* ---------- 3. Today ---------- */
 def('Today', { tab:'Today', chrome:'brand', title:'Keystone Partner', sub:'The Bloom Studio',
   body: () => `<h1 style="font:700 30px/1.12 var(--font-display);letter-spacing:-.8px;margin:6px 0 4px">Good morning, Kavya</h1><p class="sub" style="margin-bottom:16px"><span class="verified">${ic('shield')}Verified and live</span></p>
+  <button class="method" data-go="Setup" style="margin-bottom:18px;background:var(--tint);box-shadow:none"><span class="ic">${ic('sparkle')}</span><span class="txt"><strong>Boost your visibility</strong><span>Complete your profile so more customers can discover and trust your business.</span><span style="color:var(--link);font-weight:600;margin-top:7px">3 of 5 steps complete</span></span>${ic('chev','chev')}</button>
   <div class="h-section" style="margin-top:4px"><h2>Needs you</h2><span class="sub">3</span></div>
   <div class="group">${cell({icon:'sparkle',title:'New lead: Engagement ceremony',sub:'Sun 20 Dec, JP Nagar, 200 guests',trail:expires(31),go:'Lead'})}${cell({icon:'edit',icCls:'warn',title:'Aanya asked for quote changes',sub:'Silver jubilee dinner',go:'Revision'})}${cell({icon:'cash',icCls:'warn',title:'Confirm a direct payment',sub:`${inr(30000)} by UPI from Aanya R.`,go:'ConfirmCash'})}</div>
   <div class="h-section"><h2>Next event</h2><button class="link" data-go="Bookings">All bookings</button></div>${ticketP({cta:true})}
@@ -1068,11 +1205,48 @@ def('PostUpdate', { back:['Booking','Booking'], bell:false, title:'Post an updat
 
 /* ---------- 7. Money ---------- */
 def('Earnings', { back:['Business','Business'], title:'Earnings', sub:'Money from Keystone bookings.',
-  body: () => `<div class="paybox"><small>Booked this month</small><b>${inr(128000)}</b><p>4 bookings</p></div>
-  <div class="h-section"><h2>Where it stands</h2></div>
-  <div class="group">${cell({icon:'check',icCls:'ok',title:'Advances received online',sub:'Sent to your bank by Keystone',trail:`<span class="money">${inr(38000)}</span>`})}${cell({icon:'cash',icCls:'ok',title:'Paid to you directly',sub:'Confirmed by you',trail:`<span class="money">${inr(22000)}</span>`})}${cell({icon:'clock',icCls:'warn',title:'Waiting for you to confirm',sub:'1 direct payment',trail:`<span class="money">${inr(30000)}</span>`,go:'ConfirmCash'})}${cell({icon:'calendar',title:'Balance still due',sub:'From 2 customers',trail:`<span class="money">${inr(38000)}</span>`})}</div>
-  <div class="h-section"><h2>Payouts</h2></div>
-  <div class="group">${cell({icon:'bank',title:'HDFC Bank ending 4417',sub:'Verified payout account',go:'Business'})}${cell({icon:'receipt',title:`${inr(12000)} paid to your bank`,sub:'Tue 1 Dec, Silver jubilee dinner advance',trail:'<span class="tag ok">Paid</span>'})}</div>` });
+  body: () => `<div class="paybox"><small>Paid to your bank</small><b>${inr(38000)}</b><p>From 3 completed Keystone bookings</p></div>
+  <div class="banner mt16">${ic('info')}<div><strong>How online earnings reach you</strong>The customer pays securely. Your share is held until the service is confirmed complete, then released to your verified bank account.</div></div>
+  <div class="h-section"><h2>Where your money stands</h2></div>
+  <div class="group">${cell({icon:'clock',icCls:'warn',title:'On hold',sub:'Customer paid · waiting for completion',trail:`<span class="money">${inr(26000)}</span>`})}${cell({icon:'check',icCls:'ok',title:'Released to your bank',sub:'Completion verified',trail:`<span class="money">${inr(38000)}</span>`})}${cell({icon:'cash',icCls:'ok',title:'Paid directly to you',sub:'Confirmed cash, UPI or bank transfer',trail:`<span class="money">${inr(22000)}</span>`})}${cell({icon:'calendar',title:'Still due from customers',sub:'From 2 bookings',trail:`<span class="money">${inr(38000)}</span>`})}</div>
+  <div class="h-section"><h2>Payment account</h2></div>
+  <div class="group">${cell({icon:'bank',icCls:'ok',title:'HDFC Bank ending 4417',sub:'Verified · online payments enabled',trail:'<span class="tag ok">Ready</span>',go:'PaymentAccount'})}</div>
+  <div class="h-section"><h2>Recent transfers</h2></div>
+  <div class="group">${cell({icon:'receipt',title:`${inr(12000)} released`,sub:'Tue 1 Dec · Silver jubilee dinner',trail:'<span class="tag ok">Paid</span>',go:'TransferDetail'})}${cell({icon:'clock',icCls:'warn',title:`${inr(26000)} on hold`,sub:'Rotary Club annual dinner',trail:'<span class="tag warn">Held</span>',go:'TransferHeld'})}</div>` });
+
+def('PaymentSetup', { back:['Business','Business'], bell:false, title:'Set up your payments', sub:'Add the bank account where Keystone will send your online earnings.',
+  body: () => `<div class="banner">${ic('lock')}<div><strong>Your financial details stay private</strong>Your PAN and bank details go securely to our payment partner for verification. Customers never see them.</div></div>
+  ${field('Legal business name', `<input value="The Bloom Studio" autocomplete="organization">`)}
+  ${field('Business type', `<select><option>Proprietorship</option><option>Individual</option><option>Partnership</option><option>Private limited</option><option>LLP</option></select>`)}
+  ${field('PAN', `<input value="ABCDE1234F" maxlength="10" autocomplete="off">`)}
+  <div class="h-section"><h2>Settlement bank account</h2></div>
+  ${field('Beneficiary name', `<input value="Kavya Menon">`)}
+  ${field('Account number', `<input type="password" value="123456784417" inputmode="numeric"><button class="icon-btn" style="width:40px;height:40px" data-act="togglePw" aria-label="Show account number">${ic('eye')}</button>`)}
+  ${field('IFSC code', `<input value="HDFC0001234" maxlength="11" autocapitalize="characters">`)}`,
+  footer: () => `<button class="btn btn-primary" data-go="PaymentReview">Submit for verification</button><p class="fine">Online payments unlock after the payment partner approves this account.</p>` });
+
+def('PaymentReview', { back:['Business','Business'], bell:false,
+  body: () => `<div class="state" style="padding-top:58px"><div class="orb warn">${ic('clock')}</div><h1>Your payment account is under review</h1><p>Our payment partner is checking your business and bank details. We’ll notify you when online payments are ready.</p></div>
+  <div class="group mt24">${cell({icon:'check',icCls:'ok',title:'Details submitted',sub:'Today, 10:42 am'})}${cell({icon:'clock',icCls:'warn',title:'Verification in progress',sub:'No action needed right now'})}${cell({icon:'bank',title:'Online payments ready',sub:'Your verified account receives released earnings'})}</div>`,
+  footer: () => `<button class="btn btn-secondary" data-go="Today">Go to Today</button>` });
+
+def('PaymentAccount', { back:['Earnings','Earnings'], title:'Payment account', sub:'Where your released online earnings are sent.',
+  body: () => `<div class="banner ok">${ic('check')}<div><strong>Verified and ready</strong>Online payments are enabled for your business.</div></div>
+  <div class="group mt16">${cell({icon:'bank',title:'HDFC Bank',sub:'Account ending 4417',trail:'<span class="tag ok">Verified</span>',chev:false})}${cell({icon:'user',title:'Beneficiary',sub:'Kavya Menon',chev:false})}${cell({icon:'receipt',title:'IFSC',sub:'HDFC0001234',chev:false})}</div>
+  <div class="h-section"><h2>How payouts work</h2></div>
+  <div class="group">${cell({icon:'cash',title:'1. Customer pays online',sub:'Your share is calculated after the Keystone fee',chev:false})}${cell({icon:'lock',icCls:'warn',title:'2. Your share stays protected',sub:'Held until the service is confirmed complete',chev:false})}${cell({icon:'check',icCls:'ok',title:'3. Money is released',sub:'The payment partner settles it to this bank',chev:false})}</div>
+  <div class="banner mt16">${ic('info')}<div><strong>Need to change this account?</strong>For your security, contact Partner Support. Earnings keep using the verified account until a replacement is approved.</div></div>`,
+  footer: () => `<button class="btn btn-secondary" data-go="PartnerSupport">Contact Partner Support</button>` });
+
+def('TransferDetail', { back:['Earnings','Earnings'], title:'Transfer details', sub:'Silver jubilee dinner · Aanya R.',
+  body: () => `<div class="paybox"><small>Released to your bank</small><b>${inr(12000)}</b><p>HDFC Bank ending 4417</p></div>
+  <div class="group mt16"><div class="lines"><div class="ln"><span>Customer paid</span><b>Sat 28 Nov</b></div><div class="ln"><span>Service completed</span><b>Mon 30 Nov</b></div><div class="ln"><span>Released</span><b>Tue 1 Dec</b></div><div class="ln"><span>Status</span><b style="color:var(--success)">Paid</b></div></div></div>
+  <div class="banner mt16">${ic('shield')}<div>The customer payment and completion were verified before this money was released.</div></div>` });
+
+def('TransferHeld', { back:['Earnings','Earnings'], title:'Earning on hold', sub:'Rotary Club annual dinner · Sat 19 Dec',
+  body: () => `<div class="paybox"><small>Your share</small><b>${inr(26000)}</b><p>Customer payment received</p></div>
+  <div class="banner warn mt16">${ic('clock')}<div><strong>Waiting for completion</strong>This money will be released to HDFC Bank ending 4417 after the service is confirmed complete.</div></div>
+  <div class="group mt16">${cell({icon:'check',icCls:'ok',title:'Customer payment verified',sub:'Advance paid online',chev:false})}${cell({icon:'calendar',title:'Event takes place',sub:'Sat 19 Dec',chev:false})}${cell({icon:'clock',icCls:'warn',title:'Completion confirmation',sub:'Waiting',chev:false})}${cell({icon:'bank',title:'Release to your bank',sub:'After completion is verified',chev:false})}</div>` });
 
 def('ConfirmCash', { back:['Today','Today'], title:'Did you receive this?', sub:'Aanya R. says she paid you directly for Silver jubilee dinner.',
   body: () => `<div class="paybox"><small>Balance paid by UPI</small><b>${inr(30000)}</b><p>Thu 3 Dec, reference 4123 8890 1123</p></div>
@@ -1116,7 +1290,7 @@ def('Notifications', { back:['Today','Today'], bell:false, title:'Notifications'
 def('Business', { tab:'Business', title:'Business',
   body: () => `<button class="me-card" data-go="Profile"><span class="av">B</span><span style="flex:1;min-width:0"><strong>The Bloom Studio</strong><span>Decor and styling, Domlur</span><span class="verified">${ic('shield')}Verified</span></span>${ic('chev','chev')}</button>
   <div class="group mt20">${cell({icon:'eye',title:'See your public profile',go:'Profile'})}${cell({icon:'list',title:'Packages and prices',sub:'3 packages',go:'Profile'})}${cell({icon:'star',title:'Reviews',trail:'4.8',go:'Reviews'})}${cell({icon:'calendar',title:'Availability',go:'Calendar'})}${cell({icon:'venue',title:'Halls and slots',sub:'Shown for venue partners',go:'Halls'})}</div>
-  <div class="group mt16">${cell({icon:'wallet',title:'Earnings',go:'Earnings'})}${cell({icon:'bank',title:'Payout account',sub:'HDFC Bank ending 4417',go:'Earnings'})}${cell({icon:'shield',title:'Documents',sub:'All checked',go:'Docs'})}</div>
+  <div class="group mt16">${cell({icon:'wallet',title:'Earnings',go:'Earnings'})}${cell({icon:'bank',title:'Payment account',sub:'HDFC Bank ending 4417 · verified',go:'PaymentAccount'})}${cell({icon:'shield',title:'Documents',sub:'All checked',go:'Docs'})}</div>
   <div class="group mt16">${cell({icon:'bell',title:'Notifications',go:'Notifications'})}${cell({icon:'lifebuoy',title:'Partner support',go:'PartnerSupport'})}</div>
   <button class="btn btn-ghost mt16" style="color:var(--danger)" data-go="Launch">Sign out</button>` });
 
@@ -1155,7 +1329,7 @@ const JOURNEYS = [
   {title:'Leads and quotes', note:'Leads expire after 48 hours. Partners can say they’re interested, ask a question or decline. Quotes are itemised, include GST and set the advance and the balance due date. A change request becomes a new version.', screens:[['Leads','Leads'],['Lead','Lead detail','48-hour timer'],['DeclineLead','Decline with a reason'],['QuoteBuilder','Build a quote'],['QuoteSent','Quote sent'],['Revision','Change request']]},
   {title:'Calendar and venues', note:'Busy days stop new leads. Venue partners manage halls, rename and re-price Morning, Evening and Full day slots, and accept requests while the slot is held. Outside bookings and closures block a slot so Keystone never double-books it.', screens:[['Calendar','Availability'],['Halls','Halls and catering'],['Slots','Slot times and prices'],['VenueDay','Venue day'],['SlotRequest','Accept a slot request'],['OutsideBooking','Outside booking']]},
   {title:'Bookings and delivery', note:'Everything for one booking: the customer, money, the plan and updates with photos that appear in the customer’s event plan. Cancelling goes through Keystone first.', screens:[['Bookings','Bookings'],['Booking','Booking detail'],['PostUpdate','Post an update']]},
-  {title:'Money', note:'Advances arrive online. Direct payments the customer records wait for the partner to confirm or dispute. No fees are shown, because fees are switched off for launch.', screens:[['Earnings','Earnings'],['ConfirmCash','Confirm a direct payment'],['Dispute','Payment not received']]},
+  {title:'Money', note:'Online payments are split into Keystone’s fee and the partner’s share. The share stays protected until completion is verified, then it is released to the verified bank account. Direct payments still require partner confirmation.', screens:[['PaymentSetup','Set up payments'],['PaymentReview','Payment account review'],['PaymentAccount','Verified payment account'],['Earnings','Earnings'],['TransferHeld','Earning on hold'],['TransferDetail','Transfer details'],['ConfirmCash','Confirm a direct payment'],['Dispute','Payment not received']]},
   {title:'Messages and support', note:'Customer chats show a reminder to keep payments in the app. Partner support is one chat with labelled requests, the same as the customer app.', screens:[['Messages','Messages'],['CustomerChat','Customer chat'],['PartnerSupport','Partner support']]},
   {title:'Business', note:'Profile, packages, reviews with replies, earnings and documents in one place.', screens:[['Business','Business'],['Profile','Public profile'],['Reviews','Reviews']]},
   {title:'States', note:'Each state says what happened and what to do next.', screens:[['NeedsFix','Document needs fixing'],['NoLeads','No leads yet'],['LeadExpired','Lead expired'],['QuoteOffline','Offline draft']]}
