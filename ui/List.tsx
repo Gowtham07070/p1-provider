@@ -1,4 +1,4 @@
-import { Children, Fragment, isValidElement, type ReactNode } from 'react';
+import { Children, isValidElement, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Icon, type IconName } from './Icon';
 import { radius, type } from './tokens';
@@ -13,10 +13,11 @@ export function Group({ children, inset = 62, style }: { children: ReactNode; in
   return (
     <View style={[{ backgroundColor: t.surface, borderRadius: radius.group, overflow: 'hidden' }, style]}>
       {rows.map((row, i) => (
-        <Fragment key={row.key ?? i}>
-          {i > 0 ? <View style={{ height: StyleSheet.hairlineWidth * 2, backgroundColor: t.separator, marginLeft: inset }} /> : null}
+        <View key={row.key ?? i}>
           {row}
-        </Fragment>
+          {/* Drawn over the row's top edge, as in the design, so separators add no height. */}
+          {i > 0 ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: inset, right: 0, height: StyleSheet.hairlineWidth * 2, backgroundColor: t.separator }} /> : null}
+        </View>
       ))}
     </View>
   );
@@ -26,6 +27,10 @@ type CellProps = {
   title: string;
   sub?: string;
   icon?: IconName;
+  /** Text in the icon box instead of an icon, such as a step number. */
+  mark?: string;
+  /** Round icon box, as in step lists. */
+  round?: boolean;
   tone?: Tone;
   trailing?: ReactNode;
   onPress?: () => void;
@@ -33,7 +38,7 @@ type CellProps = {
   accessibilityLabel?: string;
 };
 
-export function Cell({ title, sub, icon, tone = 'brand', trailing, onPress, chevron, accessibilityLabel }: CellProps) {
+export function Cell({ title, sub, icon, mark, round, tone = 'brand', trailing, onPress, chevron, accessibilityLabel }: CellProps) {
   const t = useTokens();
   const toneColors = {
     brand: [t.tint, t.link],
@@ -45,14 +50,14 @@ export function Cell({ title, sub, icon, tone = 'brand', trailing, onPress, chev
   const showChevron = chevron ?? !!onPress;
   const body = (pressed: boolean) => (
     <View style={[styles.cell, pressed && { backgroundColor: t.press }]}>
-      {icon ? (
-        <View style={[styles.ic, { backgroundColor: bg }]}>
-          <Icon name={icon} size={20} color={fg} />
+      {icon || mark ? (
+        <View style={[styles.ic, round && { borderRadius: 18 }, { backgroundColor: bg }]}>
+          {icon ? <Icon name={icon} size={20} color={fg} /> : <Text style={{ fontSize: 16, fontWeight: '400', color: fg }}>{mark}</Text>}
         </View>
       ) : null}
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={[type.bodyStrong, { color: t.ink }]}>{title}</Text>
-        {sub ? <Text style={[type.sub, { color: t.secondary, marginTop: 2 }]}>{sub}</Text> : null}
+        {sub ? <Text style={[type.sub, { lineHeight: 19, color: t.secondary, marginTop: 2 }]}>{sub}</Text> : null}
       </View>
       {trailing || showChevron ? (
         <View style={styles.trail}>

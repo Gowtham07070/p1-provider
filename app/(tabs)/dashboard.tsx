@@ -8,6 +8,7 @@ import { eventApi, type EventTask, type ProviderAssignment, type ProviderEvent }
 import { eventCache } from '@/services/event-cache';
 import { providerProfile } from '@/services/provider-profile';
 import { providerVerification } from '@/services/provider-verification';
+import { setupProgress } from '@/services/setup-progress';
 import type { Inquiry, LeadInvitation } from '@/services/types';
 import {
   Banner, Button, Cell, Group, Icon, Screen, SectionHeading, Skeleton, Tag, Ticket,
@@ -29,7 +30,7 @@ export default function Dashboard() {
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [reload, setReload] = useState(0);
-  const [business, setBusiness] = useState<{ name: string; live: boolean | null } | null>(null);
+  const [business, setBusiness] = useState<{ name: string; live: boolean | null; progress?: { done: number; total: number } } | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
   // Everything on this screen comes from the backend; nothing is estimated.
@@ -59,8 +60,11 @@ export default function Dashboard() {
     void providerProfile.mine(controller.signal)
       .then(async mine => {
         setBusiness({ name: mine.businessName, live: null });
-        const live = await providerVerification.published(mine.id, controller.signal).catch(() => null);
-        if (!controller.signal.aborted) setBusiness({ name: mine.businessName, live });
+        const [live, records] = await Promise.all([
+          providerVerification.published(mine.id, controller.signal).catch(() => null),
+          providerVerification.records(mine.id, controller.signal).catch(() => null),
+        ]);
+        if (!controller.signal.aborted) setBusiness({ name: mine.businessName, live, progress: records ? setupProgress(mine, records, live) : undefined });
       })
       .catch(() => undefined);
     return () => controller.abort();
@@ -90,7 +94,7 @@ export default function Dashboard() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={retry} tintColor={t.link} colors={[t.link]} />}
     >
       <Text accessibilityRole="header" style={[styles.hello, { color: t.ink }]}>{firstName ? `${greeting()}, ${firstName}` : greeting()}</Text>
-      <View style={{ minHeight: 22, marginBottom: 12 }}>
+      <View style={{ minHeight: 20, marginBottom: 16, justifyContent: 'center' }}>
         {business?.live === true ? (
           <View style={styles.verified}><Icon name="shield" size={15} color={t.success} /><Text style={{ fontSize: 13, fontWeight: '600', color: t.success }}>Verified and live</Text></View>
         ) : business?.live === false ? (
@@ -99,6 +103,19 @@ export default function Dashboard() {
           </Pressable>
         ) : null}
       </View>
+
+      {business?.progress && business.progress.done < business.progress.total ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={`Boost your visibility. ${business.progress.done} of ${business.progress.total} steps complete`} onPress={() => router.push('/(onboarding)')}
+          style={({ pressed }) => [styles.boost, { backgroundColor: pressed ? t.press : t.tint }]}>
+          <View style={[styles.boostIc, { backgroundColor: t.tint }]}><Icon name="sparkle" size={22} color={t.link} /></View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 16, lineHeight: 22, fontWeight: '600', color: t.ink }}>Boost your visibility</Text>
+            <Text style={{ fontSize: 13, lineHeight: 17.5, color: t.secondary, marginTop: 2 }}>Complete your profile so more customers can discover and trust your business.</Text>
+            <Text style={{ fontSize: 13, lineHeight: 17.5, fontWeight: '600', color: t.link, marginTop: 7 }}>{business.progress.done} of {business.progress.total} steps complete</Text>
+          </View>
+          <Icon name="chev" size={22} color={t.ink} />
+        </Pressable>
+      ) : null}
 
       {error && !data ? (
         <Banner tone="bad" icon="alert" title="Today didn’t load" action={<Button label="Try again" size="sm" variant="secondary" onPress={retry} />}>{error}</Banner>
@@ -172,6 +189,8 @@ export default function Dashboard() {
 const styles = StyleSheet.create({
   hello: { fontSize: 30, lineHeight: 34, fontWeight: '700', letterSpacing: -0.8, marginTop: 6, marginBottom: 4 },
   verified: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start' },
+  boost: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 16, marginBottom: 18 },
+  boostIc: { width: 40, height: 40, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   empty: { borderRadius: 18, padding: 16, flexDirection: 'row', gap: 12, alignItems: 'center' },
   facts: { flexDirection: 'row', borderRadius: 16, paddingVertical: 12, paddingHorizontal: 4 },
   fact: { flex: 1, alignItems: 'center', paddingHorizontal: 6 },

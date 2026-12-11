@@ -1,8 +1,9 @@
 import type { Tabs } from 'expo-router';
 import type { ComponentProps } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon, type IconName } from './Icon';
 import { useTokens } from './useTokens';
+import { useAuthMotion } from './AuthMotion';
 
 type BarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
@@ -18,11 +19,13 @@ const TABS: [route: string, label: string, icon: IconName][] = [
 /** v2 tab bar with sized Pressable targets. `badges` takes real counts only. */
 export function TabBar({ state, emitter, navigateToTab, insets, badges }: BarProps & { badges?: Partial<Record<string, number>> }) {
   const t = useTokens();
-  const bottom = Math.max(insets.bottom, Platform.OS === 'android' ? 10 : 0);
+  const { reveal } = useAuthMotion();
+  // The design leaves 30 pt under the labels on a phone with a home indicator (34 pt inset).
+  const bottom = Math.max(insets.bottom - 4, Platform.OS === 'android' ? 16 : 6);
   return (
-    <View
+    <Animated.View
       accessibilityRole="tablist"
-      style={[styles.bar, { backgroundColor: t.isDark ? 'rgba(22,43,45,0.96)' : 'rgba(255,255,255,0.96)', borderTopColor: t.separator, paddingBottom: bottom + 6 }]}
+      style={[styles.bar, { backgroundColor: t.isDark ? 'rgba(22,43,45,0.96)' : 'rgba(255,255,255,0.96)', borderTopColor: t.separator, paddingBottom: bottom, opacity: reveal }]}
     >
       {TABS.map(([name, label, icon]) => {
         const route = state.routes.find(item => item.name === name);
@@ -56,7 +59,7 @@ export function TabBar({ state, emitter, navigateToTab, insets, badges }: BarPro
           </Pressable>
         );
       })}
-    </View>
+    </Animated.View>
   );
 }
 

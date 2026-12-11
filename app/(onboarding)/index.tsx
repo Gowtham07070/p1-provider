@@ -4,8 +4,8 @@ import { useAuth } from '@/providers/AuthProvider';
 import { friendlyError } from '@/services/api';
 import { providerProfile, type ProviderSelf } from '@/services/provider-profile';
 import { providerVerification, type VerificationDocument } from '@/services/provider-verification';
-import { verificationView } from '@/services/provider-readiness.mjs';
-import { Banner, Button, Cell, Group, Screen, Skeleton, Tag, type IconName, type Tone } from '@/ui';
+import { setupProgress } from '@/services/setup-progress';
+import { Banner, Button, Cell, Group, Screen, Skeleton, Stepper, Tag, type IconName, type Tone } from '@/ui';
 
 type Step = { key: string; title: string; sub: string; href: Href; icon: IconName; state?: 'done' | 'fix' | 'waiting' | 'todo' };
 
@@ -46,24 +46,26 @@ export default function Setup() {
     : records.some(r => /REJECTED|DECLINED/i.test(r.status)) ? 'fix'
     : records.every(r => /APPROVED|VERIFIED/i.test(r.status)) ? 'done' : 'waiting';
   const steps: Step[] = [
-    { key: 'business', title: 'Business details', sub: profile?.businessName ? `${profile.businessName}. About and starting price` : 'Name, about and starting price', href: '/(onboarding)/business' as Href, icon: 'edit' },
-    { key: 'location', title: 'Location', sub: located ? [profile?.address, profile?.city].filter(Boolean).join(', ') || 'Location saved' : 'Pin your business on the map', href: '/(onboarding)/location' as Href, icon: 'pin', state: profile ? (located ? 'done' : 'todo') : undefined },
-    { key: 'services', title: 'Services and areas', sub: profile?.areas?.length ? `${profile.areas.length} area${profile.areas.length === 1 ? '' : 's'} covered` : 'What you offer and where you work', href: '/(onboarding)/services' as Href, icon: 'sparkle', state: profile ? (profile.areas?.length ? 'done' : 'todo') : undefined },
-    { key: 'media', title: 'Portfolio and documents', sub: 'Photos of your work, ID, business proof and bank account', href: '/(onboarding)/media' as Href, icon: 'image', state: docState },
-    { key: 'verification', title: 'Review status', sub: 'See what our team has checked', href: '/(onboarding)/verification' as Href, icon: 'shield' },
+    { key: 'business', title: 'Business details', sub: 'Name, about, experience', href: '/(onboarding)/business' as Href, icon: 'edit', state: profile ? (profile.businessName?.trim() ? 'done' : 'todo') : undefined },
+    { key: 'location', title: 'Location and travel', sub: located ? [profile?.address, profile?.city].filter(Boolean).join(', ') || 'Location saved' : 'Pin your business on the map', href: '/(onboarding)/location' as Href, icon: 'pin', state: profile ? (located ? 'done' : 'todo') : undefined },
+    { key: 'services', title: 'Services', sub: profile?.areas?.length ? `${profile.areas.length} area${profile.areas.length === 1 ? '' : 's'} covered` : 'What you offer and where you work', href: '/(onboarding)/services' as Href, icon: 'sparkle', state: profile ? (profile.areas?.length ? 'done' : 'todo') : undefined },
+    // The app can't count portfolio photos yet, so this step shows no status rather than a guess.
+    { key: 'portfolio', title: 'Portfolio', sub: 'Add at least 6 photos of your work', href: '/(onboarding)/media' as Href, icon: 'image' },
+    { key: 'documents', title: 'Documents', sub: 'ID, business proof and bank account', href: '/(onboarding)/verification' as Href, icon: 'shield', state: docState },
   ];
-  const view = records && published !== null ? verificationView(records, published) : null;
-  const next = steps.find(s => s.state === 'todo' || s.state === 'fix');
+  const next = steps.find(s => s.state !== 'done' && s.state !== 'waiting');
+  const progress = profile ? setupProgress(profile, records, published) : null;
 
   return (
     <Screen
-      header={{ kind: 'back', backLabel: 'Today', onBack: () => router.replace('/(tabs)/dashboard'), title: 'Set up your business', sub: 'Finish these steps so customers can find you. You can save and come back.' }}
+      header={{ kind: 'back', backLabel: 'Today', onBack: () => router.replace('/(tabs)/dashboard'), title: 'Set up your business', sub: 'Finish these steps to help more customers discover your business. You can save and come back.' }}
       footer={next ? <Button label={`Continue with ${next.title.toLowerCase()}`} onPress={() => router.push(next.href)} /> : <Button label="Go to Today" variant="secondary" onPress={() => router.replace('/(tabs)/dashboard')} />}
     >
+      {progress ? <Stepper step={progress.done} total={progress.total} label={`${progress.done} of ${progress.total} done`} /> : null}
       {error ? <Banner tone="bad" icon="alert" title="Your setup didn’t load" action={<Button label="Try again" size="sm" variant="secondary" onPress={() => setReload(n => n + 1)} />}>{error}</Banner> : null}
-      {view ? <Banner tone={view.tone === 'success' ? 'ok' : 'warn'} icon={view.tone === 'success' ? 'shield' : 'clock'} title={view.label}>{view.detail}</Banner> : loading ? <Skeleton height={64} radius={14} /> : null}
+      {loading ? <Skeleton height={64} radius={14} /> : null}
       <Group style={{ marginTop: 16 }}>
-        {steps.map(step => <Cell key={step.key} icon={step.state === 'done' ? 'check' : step.state === 'fix' ? 'alert' : step.icon} tone={toneFor(step.state)} title={step.title} sub={step.sub} trailing={tagFor(step.state)} onPress={() => router.push(step.href)} />)}
+        {steps.map((step, i) => <Cell key={step.key} round icon={step.state === 'done' ? 'check' : undefined} mark={step.state === 'done' ? undefined : String(i + 1)} tone={toneFor(step.state)} title={step.title} sub={step.sub} trailing={tagFor(step.state)} onPress={() => router.push(step.href)} />)}
       </Group>
     </Screen>
   );

@@ -1,22 +1,18 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, BackHandler, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Field, Loading, ScreenHeader } from '@/components/common/UI';
-import { spacing, useTheme } from '@/constants/theme';
+import { Alert, BackHandler } from 'react-native';
+import { Loading } from '@/components/common/UI';
+import { Banner, Button, Field, Screen } from '@/ui';
 import { useAuth } from '@/providers/AuthProvider';
 import { friendlyError } from '@/services/api';
 import { providerProfile } from '@/services/provider-profile';
 
 export default function Business() {
-  const {colors}=useTheme();
   const {user}=useAuth();
   const [providerId,setProviderId]=useState('');
   const [businessName,setBusinessName]=useState('');
   const [description,setDescription]=useState('');
-  const [price,setPrice]=useState('');
   const [descriptionTouched,setDescriptionTouched]=useState(false);
-  const [priceTouched,setPriceTouched]=useState(false);
   const [loadedName,setLoadedName]=useState('');
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
@@ -42,7 +38,7 @@ export default function Business() {
     return ()=>controller.abort();
   },[user?.id]);
 
-  const changed=businessName.trim()!==loadedName||descriptionTouched||priceTouched;
+  const changed=businessName.trim()!==loadedName||descriptionTouched;
   const leave=()=>{
     if(!changed){router.back();return;}
     Alert.alert('Discard unsaved changes?','Business details are saved only after Keystone confirms the update.',[
@@ -59,21 +55,16 @@ export default function Business() {
     if(savingRef.current||!providerId)return;
     const name=businessName.trim();
     if(name.length<2||name.length>120){setError('Enter a business name between 2 and 120 characters.');return;}
-    const amount=price.trim();
-    if(amount && (!/^(?:\d+)(?:\.\d{1,2})?$/.test(amount)||!Number.isFinite(Number(amount)))){
-      setError('Enter a valid starting price (INR) with up to two decimal places.');return;
-    }
     savingRef.current=true;setSaving(true);setError('');
     try {
       const result=await providerProfile.save(providerId,{
         businessName:name,
         ...(descriptionTouched?{description:description.trim()}:{}),
-        ...(priceTouched&&amount?{startingPrice:amount}:{}),
       });
       if(result.id!==providerId||ownerRef.current!==user?.id)throw new Error('Provider account changed while saving. Reload and verify your profile.');
       setLoadedName(result.businessName);
-      setDescriptionTouched(false);setPriceTouched(false);
-      Alert.alert('Business details saved','Keystone confirmed your profile update. Verification and publication still require review.',[
+      setDescriptionTouched(false);
+      Alert.alert('Business details saved','Keystone confirmed your profile update. Saving this form does not verify or publish your business; our team still reviews it.',[
         {text:'Continue to dashboard',onPress:()=>router.replace('/(tabs)/dashboard')},
         {text:'Stay here'},
       ]);
@@ -81,26 +72,14 @@ export default function Business() {
     finally{savingRef.current=false;setSaving(false);}
   };
   if(loading)return <Loading label="Loading your business profile…"/>;
-  return <SafeAreaView style={[s.safe,{backgroundColor:colors.background}]} edges={['top']}>
-    <KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} style={s.safe}>
-      <ScrollView contentContainerStyle={s.form} keyboardShouldPersistTaps="handled">
-        <ScreenHeader eyebrow="KEYSTONE PROVIDER" title="Business information" detail="Edit your registered business profile securely."/>
-        <Card>
-          <Text style={{color:colors.secondary,lineHeight:21}}>
-            Your business name is loaded from Keystone. Description and pricing are optional changes; leaving them blank will not overwrite previously saved information.
-          </Text>
-          <Text style={{color:colors.warning,lineHeight:21}}>
-            Saving this form does not verify or publish your business.
-          </Text>
-        </Card>
-        {error?<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>:null}
-        <Field label="Business name" value={businessName} onChangeText={value=>{setBusinessName(value);setError('')}} editable={!saving} maxLength={120}/>
-        <Field label="Update description (optional)" value={description} onChangeText={value=>{setDescription(value);setDescriptionTouched(true);}} multiline style={s.large} editable={!saving} maxLength={2000}/>
-        <Field label="Update starting price (INR, optional)" value={price} onChangeText={value=>{setPrice(value);setPriceTouched(true);}} keyboardType="decimal-pad" editable={!saving} maxLength={25}/>
-        <Button title={saving?'Saving…':'Save business details'} onPress={()=>void save()} disabled={!providerId||saving}/>
-        <Button title="Back" tone="outline" onPress={leave} disabled={saving}/>
-      </ScrollView>
-    </KeyboardAvoidingView>
-  </SafeAreaView>;
+  // v2 "Business details". The design drops the starting price; a saved price stays as it is.
+  return <Screen
+    header={{ kind: 'back', backLabel: 'Setup', onBack: leave, title: 'Business details' }}
+    footer={<Button label="Save" busy={saving} disabled={!providerId} onPress={() => void save()} />}
+  >
+    {error ? <Banner tone="bad" icon="alert">{error}</Banner> : null}
+    <Field label="Business name" value={businessName} onChangeText={value=>{setBusinessName(value);setError('')}} editable={!saving} maxLength={120} autoCapitalize="words"/>
+    <Field label="What you do" value={description} onChangeText={value=>{setDescription(value);setDescriptionTouched(true);}} multiline editable={!saving} maxLength={400}
+      hint={`Shown on your public profile. ${description.length} of 400 characters.${descriptionTouched ? '' : ' Leave it empty to keep what you saved before.'}`}/>
+  </Screen>;
 }
-const s=StyleSheet.create({safe:{flex:1},form:{padding:spacing.xxl,gap:spacing.lg,flexGrow:1},large:{minHeight:110,textAlignVertical:'top',paddingTop:12}});

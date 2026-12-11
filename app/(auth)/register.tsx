@@ -1,21 +1,15 @@
-import { router } from 'expo-router';
 import { useRef, useState } from 'react';
-import { AccessibilityInfo, Keyboard, Linking, Text } from 'react-native';
-import { z } from 'zod';
+import { AccessibilityInfo, Animated, Keyboard, Linking, Text } from 'react-native';
+import { FormLogo, FormMessage, useAuthForm, validEmail } from '@/components/auth/AuthForm';
 import { useAuth } from '@/providers/AuthProvider';
-import { friendlyError } from '@/services/api';
-import { Banner, Button, Field, Screen, useTokens } from '@/ui';
+import { ApiError, friendlyError } from '@/services/api';
+import { Button, Field, Screen, useTokens } from '@/ui';
+import { useAuthMotion } from '@/ui/AuthMotion';
 
 const TERMS_URL = process.env.EXPO_PUBLIC_PARTNER_TERMS_URL;
-const schema = z.object({
-  fullName: z.string().trim().min(2, 'Enter your full name.'),
-  businessName: z.string().trim().min(2, 'Enter your business name.'),
-  email: z.string().trim().email('Enter a valid business email.'),
-  phone: z.string().trim().min(1, 'Mobile number is required.').refine(value => /^[6-9]\d{9}$/.test(value.replace(/\s/g, '')), 'Enter a valid 10-digit Indian mobile number.'),
-  password: z.string().min(8, 'Password must be at least 8 characters.').max(128, 'Password must be at most 128 characters.'),
-});
-type Form = z.infer<typeof schema>;
-type Errors = Partial<Record<keyof Form, string>>;
+const GENERIC = 'We couldn’t create your partner account. Check your connection and try again.';
+type Key = 'fullName' | 'businessName' | 'email' | 'phone' | 'password' | 'confirm';
+type Form = Record<Key, string>;
 
 /** 9900123456 → "99001 23456". */
 const formatMobile = (raw: string) => {
@@ -23,55 +17,77 @@ const formatMobile = (raw: string) => {
   return digits.length > 5 ? `${digits.slice(0, 5)} ${digits.slice(5)}` : digits;
 };
 
+/** The design's checks, in the order the fields appear. */
+function check(form: Form): [string, Key] | null {
+  const name = form.fullName.trim();
+  if (!name || !/[A-Za-z]/.test(name) || name.length > 120) return ['Enter your full name, including at least one letter.', 'fullName'];
+  const business = form.businessName.trim();
+  if (!business || business.length > 120) return ['Enter your business name.', 'businessName'];
+  if (!validEmail(form.email)) return ['Enter a valid business email address.', 'email'];
+  if (!/^[6-9]\d{9}$/.test(form.phone.replace(/\s/g, ''))) return ['Enter a valid 10-digit Indian mobile number.', 'phone'];
+  if (form.password.length < 8 || form.password.length > 128) return ['Password must be 8–128 characters long.', 'password'];
+  if (!form.confirm) return ['Confirm your password.', 'confirm'];
+  if (form.confirm !== form.password) return ['Passwords do not match.', 'confirm'];
+  return null;
+}
+
 export default function Register() {
   const t = useTokens();
   const { register: signup } = useAuth();
-  const [form, setForm] = useState<Form>({ fullName: '', businessName: '', email: '', phone: '', password: '' });
-  const [errors, setErrors] = useState<Errors>({});
-  const [serverError, setServerError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const lock = useRef(false);
-  const refs = { businessName: useRef<React.ComponentRef<typeof Field>>(null), email: useRef<React.ComponentRef<typeof Field>>(null), phone: useRef<React.ComponentRef<typeof Field>>(null), password: useRef<React.ComponentRef<typeof Field>>(null) };
-  const set = (key: keyof Form) => (value: string) => { setForm(f => ({ ...f, [key]: key === 'phone' ? formatMobile(value) : value })); setErrors(e => ({ ...e, [key]: undefined })); setServerError(''); };
+  const { runAuth, busy } = useAuthMotion();
+  const { fade, logoStyle, goBack } = useAuthForm();
+  const [form, setForm] = useState<Form>({ fullName: '', businessName: '', email: '', phone: '', password: '', confirm: '' });
+  const [message, setMessage] = useState('');
+  const refs: Record<Key, React.RefObject<React.ComponentRef<typeof Field> | null>> = {
+    fullName: useRef(null), businessName: useRef(null), email: useRef(null), phone: useRef(null), password: useRef(null), confirm: useRef(null),
+  };
+  const set = (key: Key) => (value: string) => { setForm(f => ({ ...f, [key]: key === 'phone' ? formatMobile(value) : value })); setMessage(''); };
+  const fail = (text: string, key?: Key) => {
+    setMessage(text);
+    void AccessibilityInfo.announceForAccessibility(text);
+    if (key) refs[key].current?.focus();
+  };
 
-  const submit = async () => {
-    if (lock.current) return;
-    const parsed = schema.safeParse(form);
-    if (!parsed.success) {
-      const next: Errors = {};
-      for (const issue of parsed.error.issues) { const key = issue.path[0] as keyof Form; next[key] ??= issue.message; }
-      setErrors(next);
-      void AccessibilityInfo.announceForAccessibility('Check the highlighted fields.');
-      return;
-    }
-    lock.current = true; setBusy(true); Keyboard.dismiss();
-    try {
-      // One password field with a show control, so the confirmation is the same value.
-      await signup({ name: form.fullName.trim(), businessName: form.businessName.trim(), email: form.email.trim().toLowerCase(), phone: form.phone.replace(/\s/g, ''), password: form.password, confirmPassword: form.password });
-      router.replace('/(onboarding)');
-    } catch (cause) {
-      const message = friendlyError(cause);
-      setServerError(message);
-      void AccessibilityInfo.announceForAccessibility(`Could not create account. ${message}`);
-    } finally { lock.current = false; setBusy(false); }
+  const submit = () => {
+    if (busy) return;
+    const problem = check(form);
+    if (problem) return fail(...problem);
+    setMessage(''); Keyboard.dismiss();
+    runAuth({
+      mode: 'join',
+      task: async () => {
+        try {
+          const commit = await signup({ name: form.fullName.trim(), businessName: form.businessName.trim(), email: form.email.trim().toLowerCase(), phone: form.phone.replace(/\s/g, ''), password: form.password, confirmPassword: form.confirm });
+          return { ok: true, commit };
+        } catch (cause) {
+          return { ok: false, message: cause instanceof ApiError && cause.status >= 400 && cause.status < 500 ? friendlyError(cause) : GENERIC };
+        }
+      },
+      onError: text => fail(text || GENERIC),
+    });
   };
 
   return (
     <Screen
-      header={{ kind: 'back', backLabel: 'Back', title: 'Become a partner', sub: 'Create your account, then set up your business. Our team checks every partner before they go live.' }}
+      chromeOpacity={fade}
+      header={{ kind: 'back', backLabel: 'Back', onBack: goBack, title: 'Become a partner', sub: 'Create your account, then set up your business. Our team checks every partner before they go live.' }}
       footer={<>
-        <Button label="Create account" onPress={() => void submit()} busy={busy} />
+        <Button label="Create account" onPress={submit} />
         <Text style={{ fontSize: 12, lineHeight: 17, color: t.secondary, textAlign: 'center' }}>
-          By continuing you agree to the {TERMS_URL ? <Text accessibilityRole="link" onPress={() => void Linking.openURL(TERMS_URL)} style={{ color: t.link }}>Partner terms</Text> : 'Partner terms'}.
+          By continuing you agree to the {TERMS_URL ? <Text accessibilityRole="link" onPress={() => void Linking.openURL(TERMS_URL)} style={{ color: t.link, fontWeight: '600' }}>Partner terms</Text> : <Text style={{ color: t.link, fontWeight: '600' }}>Partner terms</Text>}.
         </Text>
       </>}
     >
-      {serverError ? <Banner tone="bad" icon="alert">{serverError}</Banner> : null}
-      <Field label="Your name" value={form.fullName} error={errors.fullName} onChangeText={set('fullName')} autoComplete="name" textContentType="name" autoCapitalize="words" returnKeyType="next" onSubmitEditing={() => refs.businessName.current?.focus()} />
-      <Field ref={refs.businessName} label="Business name" value={form.businessName} error={errors.businessName} onChangeText={set('businessName')} autoCapitalize="words" returnKeyType="next" onSubmitEditing={() => refs.email.current?.focus()} />
-      <Field ref={refs.email} label="Business email" value={form.email} error={errors.email} onChangeText={set('email')} keyboardType="email-address" autoCapitalize="none" autoComplete="email" textContentType="emailAddress" returnKeyType="next" onSubmitEditing={() => refs.phone.current?.focus()} />
-      <Field ref={refs.phone} label="Mobile number" prefix="+91" value={form.phone} error={errors.phone} hint="Customers who book you can reach you on this number." onChangeText={set('phone')} keyboardType="phone-pad" autoComplete="tel-national" textContentType="telephoneNumber" maxLength={11} returnKeyType="next" onSubmitEditing={() => refs.password.current?.focus()} />
-      <Field ref={refs.password} label="Password" value={form.password} error={errors.password} secureToggle hint="At least 8 characters." onChangeText={set('password')} autoComplete="new-password" textContentType="newPassword" returnKeyType="go" onSubmitEditing={() => void submit()} />
+      <FormLogo style={logoStyle} />
+      <Animated.View style={{ opacity: fade }}>
+        <FormMessage message={message} />
+        <Field ref={refs.fullName} label="Your name" value={form.fullName} onChangeText={set('fullName')} maxLength={120} autoComplete="name" textContentType="name" autoCapitalize="words" returnKeyType="next" onSubmitEditing={() => refs.businessName.current?.focus()} />
+        <Field ref={refs.businessName} label="Business name" value={form.businessName} onChangeText={set('businessName')} maxLength={120} autoCapitalize="words" returnKeyType="next" onSubmitEditing={() => refs.email.current?.focus()} />
+        <Field ref={refs.email} label="Business email" value={form.email} onChangeText={set('email')} keyboardType="email-address" autoCapitalize="none" autoComplete="email" textContentType="emailAddress" returnKeyType="next" onSubmitEditing={() => refs.phone.current?.focus()} />
+        <Field ref={refs.phone} label="Mobile number" prefix="+91" value={form.phone} hint="Customers who book you can reach you on this number." onChangeText={set('phone')} keyboardType="phone-pad" autoComplete="tel-national" textContentType="telephoneNumber" maxLength={11} returnKeyType="next" onSubmitEditing={() => refs.password.current?.focus()} />
+        <Field ref={refs.password} label="Password" value={form.password} secureToggle hint="At least 8 characters." onChangeText={set('password')} maxLength={128} autoComplete="new-password" textContentType="newPassword" returnKeyType="next" onSubmitEditing={() => refs.confirm.current?.focus()} />
+        <Field ref={refs.confirm} label="Confirm password" value={form.confirm} secureToggle onChangeText={set('confirm')} maxLength={128} autoComplete="new-password" textContentType="newPassword" returnKeyType="go" onSubmitEditing={submit} />
+      </Animated.View>
     </Screen>
   );
 }

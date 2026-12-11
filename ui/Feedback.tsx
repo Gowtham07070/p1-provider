@@ -19,13 +19,13 @@ export function Tag({ label, tone, icon }: { label: string; tone?: Tone | 'neutr
   );
 }
 
-export function Banner({ tone = 'brand', icon, title, children, action }: { tone?: Tone; icon?: IconName; title?: string; children?: ReactNode; action?: ReactNode }) {
+export function Banner({ tone = 'brand', icon, title, children, action }: { tone?: Tone; /** null hides the icon. */ icon?: IconName | null; title?: string; children?: ReactNode; action?: ReactNode }) {
   const t = useTokens();
   const bg = { brand: t.infoBg, ok: t.successBg, warn: t.warningBg, bad: t.dangerBg }[tone];
   const fg = { brand: t.link, ok: t.success, warn: t.warning, bad: t.danger }[tone];
   return (
     <View accessibilityRole={tone === 'bad' ? 'alert' : undefined} style={[styles.banner, { backgroundColor: bg }]}>
-      <Icon name={icon ?? (tone === 'bad' ? 'alert' : 'info')} size={19} color={fg} />
+      {icon === null ? null : <Icon name={icon ?? (tone === 'bad' ? 'alert' : 'info')} size={19} color={fg} />}
       <View style={{ flex: 1, gap: 2 }}>
         {title ? <Text style={[type.sub, { color: t.ink, fontWeight: '600' }]}>{title}</Text> : null}
         {typeof children === 'string' ? <Text style={[type.sub, { color: t.ink }]}>{children}</Text> : children}

@@ -1,8 +1,8 @@
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type RefreshControlProps } from 'react-native';
+import { Animated, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type RefreshControlProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Logo } from './Brand';
+import { MotionLogo, useAuthMotion } from './AuthMotion';
 import { OfflineStrip } from './Feedback';
 import { Icon, type IconName } from './Icon';
 import { type } from './tokens';
@@ -37,10 +37,15 @@ type ScreenProps = {
   offline?: boolean;
   refreshControl?: React.ReactElement<RefreshControlProps>;
   contentGap?: number;
+  /** Fades the header, back bar and footer in (used by the sign-in logo glide). */
+  chromeOpacity?: Animated.Value;
 };
 
-export function Screen({ header, children, footer, tabs, scroll = true, offline, refreshControl, contentGap }: ScreenProps) {
+export function Screen({ header, children, footer, tabs, scroll = true, offline, refreshControl, contentGap, chromeOpacity }: ScreenProps) {
   const t = useTokens();
+  const { reveal } = useAuthMotion();
+  const chrome = chromeOpacity ? { opacity: chromeOpacity } : null;
+  const revealed = header.kind === 'brand' ? { opacity: reveal } : null;
   const insets = useSafeAreaInsets();
   const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
   const body = scroll ? (
@@ -61,12 +66,12 @@ export function Screen({ header, children, footer, tabs, scroll = true, offline,
       {offline ? <OfflineStrip /> : null}
       {header.kind === 'brand' ? (
         <View style={styles.brandbar}>
-          <Logo size={40} rounded={10} />
-          <View style={{ flex: 1, minWidth: 0 }}>
+          <MotionLogo slot="brand" size={40} rounded={10} />
+          <Animated.View style={[{ flex: 1, minWidth: 0 }, revealed]}>
             <Text style={[styles.wordmark, { color: t.ink }]}>{header.title}</Text>
             {header.sub ? <Text numberOfLines={1} style={[type.foot, { color: t.secondary, marginTop: 3 }]}>{header.sub}</Text> : null}
-          </View>
-          <View style={styles.right}>{header.right}</View>
+          </Animated.View>
+          <Animated.View style={[styles.right, revealed]}>{header.right}</Animated.View>
         </View>
       ) : header.kind === 'root' ? (
         <View style={styles.largeRoot}>
@@ -74,10 +79,10 @@ export function Screen({ header, children, footer, tabs, scroll = true, offline,
             <Text accessibilityRole="header" style={[type.largeTitle, { color: t.ink, flexShrink: 1 }]}>{header.title}</Text>
             <View style={styles.right}>{header.right}</View>
           </View>
-          {header.sub ? <Text style={[type.body, { fontSize: 15, color: t.secondary, marginTop: 6 }]}>{header.sub}</Text> : null}
+          {header.sub ? <Text style={[type.body, { fontSize: 15, lineHeight: 21, color: t.secondary, marginTop: 6 }]}>{header.sub}</Text> : null}
         </View>
       ) : header.kind === 'back' ? (
-        <>
+        <Animated.View style={chrome}>
           <View style={styles.navbar}>
             <Pressable onPress={header.onBack ?? goBack} accessibilityRole="button" accessibilityLabel={`Back to ${header.backLabel}`} style={({ pressed }) => [styles.back, pressed && { opacity: 0.6 }]}>
               <Icon name="back" size={24} color={t.link} strokeWidth={2.2} />
@@ -88,17 +93,17 @@ export function Screen({ header, children, footer, tabs, scroll = true, offline,
           {header.title ? (
             <View style={styles.large}>
               <Text accessibilityRole="header" style={[type.largeTitle, { color: t.ink }]}>{header.title}</Text>
-              {header.sub ? <Text style={[type.body, { fontSize: 15, color: t.secondary, marginTop: 6 }]}>{header.sub}</Text> : null}
+              {header.sub ? <Text style={[type.body, { fontSize: 15, lineHeight: 21, color: t.secondary, marginTop: 6 }]}>{header.sub}</Text> : null}
             </View>
           ) : null}
-        </>
+        </Animated.View>
       ) : null}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        {body}
+        <Animated.View style={[{ flex: 1 }, revealed]}>{body}</Animated.View>
         {footer ? (
-          <View style={[styles.actionbar, { borderTopColor: t.separator, backgroundColor: t.foundation, paddingBottom: tabs ? 12 : Math.max(insets.bottom, 12) + 12 }]}>
+          <Animated.View style={[styles.actionbar, { borderTopColor: t.separator, backgroundColor: t.foundation, paddingBottom: tabs ? 12 : Math.max(insets.bottom, 16) }, chrome]}>
             {footer}
-          </View>
+          </Animated.View>
         ) : null}
       </KeyboardAvoidingView>
     </View>

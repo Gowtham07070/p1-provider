@@ -68,14 +68,14 @@ export function Choice({ label, icon, selected, onPress, compact }: { label: str
   );
 }
 
-export function Stepper({ step, total }: { step: number; total: number }) {
+export function Stepper({ step, total, label }: { step: number; total: number; label?: string }) {
   const t = useTokens();
   return (
-    <View accessible accessibilityLabel={`Step ${step} of ${total}`}>
+    <View accessible accessibilityLabel={label ?? `Step ${step} of ${total}`}>
       <View style={{ flexDirection: 'row', gap: 6, marginTop: 4 }}>
         {Array.from({ length: total }, (_, i) => <View key={i} style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: i < step ? t.link : t.subtle }} />)}
       </View>
-      <Text style={[type.foot, { color: t.secondary, marginTop: 8 }]}>Step {step} of {total}</Text>
+      <Text style={[type.foot, { color: t.secondary, marginTop: 8 }]}>{label ?? `Step ${step} of ${total}`}</Text>
     </View>
   );
 }

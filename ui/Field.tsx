@@ -43,7 +43,7 @@ export const Field = forwardRef<ComponentRef<typeof TextInput>, FieldProps>(func
           selectionColor={t.link}
           onFocus={e => { setFocused(true); onFocus?.(e); }}
           onBlur={e => { setFocused(false); onBlur?.(e); }}
-          style={[styles.input, { color: t.ink }]}
+          style={[styles.input, { color: t.ink }, input.multiline && styles.multi]}
         />
         {secureToggle ? (
           <Pressable onPress={() => setHidden(h => !h)} accessibilityRole="button" accessibilityLabel={hidden ? 'Show password' : 'Hide password'} hitSlop={8} style={styles.eye}>
@@ -103,6 +103,7 @@ export function OtpBoxes({ value, length = 6, onChange, autoFocus }: { value: st
 const styles = StyleSheet.create({
   box: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, borderRadius: 14 },
   input: { flex: 1, minWidth: 0, fontSize: 17, paddingVertical: 14 },
+  multi: { minHeight: 120, lineHeight: 24, textAlignVertical: 'top', alignSelf: 'stretch' },
   prefix: { fontSize: 17, paddingRight: 8, borderRightWidth: 1 },
   eye: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', marginRight: -8 },
   hint: { flexDirection: 'row', gap: 6, alignItems: 'flex-start', marginTop: 7, marginHorizontal: 2 },
