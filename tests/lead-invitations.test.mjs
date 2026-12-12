@@ -48,7 +48,8 @@ test('provider screens expose a protected lead flow, confirm state changes and b
     readFile(new URL('../app/leads/[id].tsx',import.meta.url),'utf8'),
     readFile(new URL('../app/(tabs)/enquiries.tsx',import.meta.url),'utf8'),
   ]);
-  assert.match(layout,/<Stack\.Protected guard=\{!!user\}>[\s\S]*name="leads"/);
+  assert.match(layout,/<Stack\.Protected guard=\{!!user\}>[\s\S]*PRIVATE_ROUTES\.map/);
+  assert.match(layout,/'leads\/index','leads\/\[id\]'/);
   assert.match(enquiries,/View lead invitations/);
   assert.match(list,/leads\.list\(/);
   assert.match(detail,/leads\.get\(/);

@@ -1,9 +1,9 @@
-import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useRef } from 'react';
+import { router } from 'expo-router';
+import { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Icon, useTokens } from '@/ui';
-import { MotionLogo, motionReduced, useAuthMotion, useLogoArrival } from '@/ui/AuthMotion';
+import { MotionLogo, motionReduced, useAuthMotion } from '@/ui/AuthMotion';
 
 /**
  * Public welcome (v2 "Launch"). The words settle in once. Opening Sign in or Become a partner
@@ -12,34 +12,25 @@ import { MotionLogo, motionReduced, useAuthMotion, useLogoArrival } from '@/ui/A
 export default function Welcome() {
   const t = useTokens();
   const insets = useSafeAreaInsets();
-  const { busy, measure, setPending } = useAuthMotion();
-  const fade = useRef(new Animated.Value(0)).current;
-  const arrival = useLogoArrival('welcome', 'back', fade, { delay: 240, duration: 420 });
-  const leaving = useRef(false);
+  const { openForm, contentFade } = useAuthMotion();
+  const launch = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    if (motionReduced()) { fade.setValue(1); return; }
-    Animated.timing(fade, { toValue: 1, delay: 50, duration: 450, easing: Easing.bezier(0.2, 0.8, 0.2, 1), useNativeDriver: true }).start();
-    return () => fade.stopAnimation();
-  }, [fade]);
+    if (motionReduced()) { launch.setValue(1); return; }
+    Animated.timing(launch, { toValue: 1, delay: 50, duration: 450, easing: Easing.bezier(0.2, 0.8, 0.2, 1), useNativeDriver: true }).start();
+    return () => launch.stopAnimation();
+  }, [launch]);
 
-  // Returning from a form: glide the logo back from where the form left it.
-  useFocusEffect(useCallback(() => { leaving.current = false; void arrival.run(); }, [arrival.run]));
+  // The subtitle under each form's title takes 1 line (Sign in) or 3 (Become a partner): a first guess at where the logo lands.
+  const open = (href: '/(auth)/register' | '/(auth)/login') => openForm(() => router.push(href), href === '/(auth)/login' ? 1 : 3);
 
-  const open = async (href: '/(auth)/register' | '/(auth)/login') => {
-    if (leaving.current || busy) return;
-    leaving.current = true;
-    const from = await measure('welcome');
-    setPending(from ? { from, dir: 'forward' } : null);
-    router.push(href);
-  };
-
-  const settle = { opacity: fade, transform: [{ translateY: fade.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }] };
+  const fade = Animated.multiply(launch, contentFade('welcome'));
+  const settle = { opacity: fade, transform: [{ translateY: launch.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }] };
 
   return (
-    <View style={[styles.root, { backgroundColor: t.foundation, paddingTop: insets.top, paddingBottom: Math.max(insets.bottom, 16) }]}>
+    <View style={[styles.root, { backgroundColor: t.foundation, paddingTop: insets.top, paddingBottom: Math.max(insets.bottom, 34) }]}>
       <View style={styles.mark}>
-        <Animated.View style={[styles.logo, { boxShadow: t.isDark ? '0px 14px 30px rgba(0,0,0,0.4)' : '0px 14px 30px rgba(15,84,87,0.28)' }, arrival.style]}>
+        <Animated.View style={[styles.logo, { boxShadow: t.isDark ? '0px 14px 30px rgba(0,0,0,0.4)' : '0px 14px 30px rgba(15,84,87,0.28)' }]}>
           <MotionLogo slot="welcome" size={112} rounded={26} />
         </Animated.View>
         <Animated.Text accessibilityRole="header" style={[styles.h1, { color: t.ink }, settle]}>Grow your event business</Animated.Text>
@@ -49,8 +40,8 @@ export default function Welcome() {
         </Animated.View>
       </View>
       <Animated.View style={[styles.acts, settle]}>
-        <Button label="Become a partner" onPress={() => void open('/(auth)/register')} />
-        <Button label="Sign in" variant="secondary" onPress={() => void open('/(auth)/login')} />
+        <Button label="Become a partner" onPress={() => open('/(auth)/register')} />
+        <Button label="Sign in" variant="secondary" onPress={() => open('/(auth)/login')} />
       </Animated.View>
     </View>
   );

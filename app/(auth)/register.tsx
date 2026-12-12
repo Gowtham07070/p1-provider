@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Keyboard, Linking, Text } from 'react-native';
-import { FormLogo, FormMessage, useAuthForm, validEmail } from '@/components/auth/AuthForm';
+import { FormLogo, FormMessage, sentence, useAuthForm, validEmail } from '@/components/auth/AuthForm';
 import { useAuth } from '@/providers/AuthProvider';
 import { ApiError, friendlyError } from '@/services/api';
 import { Button, Field, Screen, useTokens } from '@/ui';
@@ -34,8 +34,8 @@ function check(form: Form): [string, Key] | null {
 export default function Register() {
   const t = useTokens();
   const { register: signup } = useAuth();
-  const { runAuth, busy } = useAuthMotion();
-  const { fade, logoStyle, goBack } = useAuthForm();
+  const { runAuth, isBusy } = useAuthMotion();
+  const { fade, goBack, scrollRef, scrollToTop } = useAuthForm();
   const [form, setForm] = useState<Form>({ fullName: '', businessName: '', email: '', phone: '', password: '', confirm: '' });
   const [message, setMessage] = useState('');
   const refs: Record<Key, React.RefObject<React.ComponentRef<typeof Field> | null>> = {
@@ -49,18 +49,19 @@ export default function Register() {
   };
 
   const submit = () => {
-    if (busy) return;
+    if (isBusy()) return;
     const problem = check(form);
     if (problem) return fail(...problem);
     setMessage(''); Keyboard.dismiss();
     runAuth({
       mode: 'join',
+      scrollToTop,
       task: async () => {
         try {
           const commit = await signup({ name: form.fullName.trim(), businessName: form.businessName.trim(), email: form.email.trim().toLowerCase(), phone: form.phone.replace(/\s/g, ''), password: form.password, confirmPassword: form.confirm });
           return { ok: true, commit };
         } catch (cause) {
-          return { ok: false, message: cause instanceof ApiError && cause.status >= 400 && cause.status < 500 ? friendlyError(cause) : GENERIC };
+          return { ok: false, message: cause instanceof ApiError && cause.status >= 400 && cause.status < 500 ? sentence(friendlyError(cause)) : GENERIC };
         }
       },
       onError: text => fail(text || GENERIC),
@@ -70,6 +71,7 @@ export default function Register() {
   return (
     <Screen
       chromeOpacity={fade}
+      scrollRef={scrollRef}
       header={{ kind: 'back', backLabel: 'Back', onBack: goBack, title: 'Become a partner', sub: 'Create your account, then set up your business. Our team checks every partner before they go live.' }}
       footer={<>
         <Button label="Create account" onPress={submit} />
@@ -78,7 +80,7 @@ export default function Register() {
         </Text>
       </>}
     >
-      <FormLogo style={logoStyle} />
+      <FormLogo />
       <Animated.View style={{ opacity: fade }}>
         <FormMessage message={message} />
         <Field ref={refs.fullName} label="Your name" value={form.fullName} onChangeText={set('fullName')} maxLength={120} autoComplete="name" textContentType="name" autoCapitalize="words" returnKeyType="next" onSubmitEditing={() => refs.businessName.current?.focus()} />

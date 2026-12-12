@@ -39,9 +39,10 @@ type ScreenProps = {
   contentGap?: number;
   /** Fades the header, back bar and footer in (used by the sign-in logo glide). */
   chromeOpacity?: Animated.Value;
+  scrollRef?: React.RefObject<React.ComponentRef<typeof ScrollView> | null>;
 };
 
-export function Screen({ header, children, footer, tabs, scroll = true, offline, refreshControl, contentGap, chromeOpacity }: ScreenProps) {
+export function Screen({ header, children, footer, tabs, scroll = true, offline, refreshControl, contentGap, chromeOpacity, scrollRef }: ScreenProps) {
   const t = useTokens();
   const { reveal } = useAuthMotion();
   const chrome = chromeOpacity ? { opacity: chromeOpacity } : null;
@@ -50,6 +51,7 @@ export function Screen({ header, children, footer, tabs, scroll = true, offline,
   const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
   const body = scroll ? (
     <ScrollView
+      ref={scrollRef}
       style={{ flex: 1 }}
       contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 28, gap: contentGap }}
       keyboardShouldPersistTaps="handled"
@@ -84,7 +86,7 @@ export function Screen({ header, children, footer, tabs, scroll = true, offline,
       ) : header.kind === 'back' ? (
         <Animated.View style={chrome}>
           <View style={styles.navbar}>
-            <Pressable onPress={header.onBack ?? goBack} accessibilityRole="button" accessibilityLabel={`Back to ${header.backLabel}`} style={({ pressed }) => [styles.back, pressed && { opacity: 0.6 }]}>
+            <Pressable onPress={header.onBack ?? goBack} accessibilityRole="button" accessibilityLabel={header.backLabel === 'Back' ? 'Back' : `Back to ${header.backLabel}`} style={({ pressed }) => [styles.back, pressed && { opacity: 0.6 }]}>
               <Icon name="back" size={24} color={t.link} strokeWidth={2.2} />
               <Text style={{ fontSize: 17, color: t.link }}>{header.backLabel}</Text>
             </Pressable>
@@ -101,7 +103,7 @@ export function Screen({ header, children, footer, tabs, scroll = true, offline,
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Animated.View style={[{ flex: 1 }, revealed]}>{body}</Animated.View>
         {footer ? (
-          <Animated.View style={[styles.actionbar, { borderTopColor: t.separator, backgroundColor: t.foundation, paddingBottom: tabs ? 12 : Math.max(insets.bottom, 16) }, chrome]}>
+          <Animated.View style={[styles.actionbar, { borderTopColor: t.separator, backgroundColor: t.foundation, paddingBottom: tabs ? 12 : Math.max(insets.bottom, 34) }, chrome]}>
             {footer}
           </Animated.View>
         ) : null}
