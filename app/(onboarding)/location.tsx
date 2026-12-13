@@ -121,9 +121,8 @@ export default function BusinessLocation(){
         <Button title={busy?'Saving…':'Save location to Keystone'} disabled={!profile||busy||locating||!changed} onPress={()=>void save()}/>
         <Card>
           <Text style={[styles.heading,{color:colors.text}]}>Where customers can find you</Text>
-          <Text style={[styles.description,{color:colors.secondary}]}>Your customer-visible coverage is controlled separately under Services & coverage. A saved GPS pin does not automatically make your business approved or nearby to every customer.</Text>
+          <Text style={[styles.description,{color:colors.secondary}]}>Customers find you by the cities and areas you serve. Add them under Services & coverage. Your pin alone doesn’t put you in search.</Text>
           <Button title="Manage my service areas" tone="outline" onPress={()=>router.push('/(onboarding)/services' as never)}/>
-          <Text style={[styles.description,{color:colors.secondary}]}>A distance radius, live availability, and map dispatch are not supported by the current Keystone discovery API.</Text>
         </Card>
       </ScrollView>
     </KeyboardAvoidingView>

@@ -104,19 +104,19 @@ export default function ProviderServices() {
           <Field label="Base price (INR, optional)" value={basePrice} keyboardType="decimal-pad" editable={!busy} onChangeText={setBasePrice} maxLength={20}/>
           <Field label="Service description (optional)" value={description} onChangeText={setDescription} multiline maxLength={2000} editable={!busy}/>
           <Button title="Save service" onPress={()=>void saveService()} disabled={busy||!selected}/>
-          {saved?<View style={{gap:6}}><StatusBadge status="SAVED"/><Text style={{color:colors.secondary}}>Latest update confirmed by Keystone. This is not proof of public visibility.</Text></View>:null}
+          {saved?<View style={{gap:6}}><StatusBadge status="SAVED"/><Text style={{color:colors.secondary}}>Saved. Customers see it once your business is verified.</Text></View>:null}
         </Card>
         <Card>
           <Text style={[s.title,{color:colors.text}]}>Service areas</Text>
-          <Text style={{color:colors.secondary}}>Current areas returned for your signed-in provider profile:</Text>
+          <Text style={{color:colors.secondary}}>Areas you serve now:</Text>
           {(profile.areas||[]).length?profile.areas!.map(area=>
             <Text key={area.id} style={{color:colors.text}}>• {area.city}{area.locality?', '+area.locality:''}</Text>
-          ):<Text style={{color:colors.secondary}}>No coverage areas recorded yet.</Text>}
+          ):<Text style={{color:colors.secondary}}>You haven’t added any areas yet.</Text>}
           <Field label="City" value={city} onChangeText={setCity} editable={!busy} maxLength={120}/>
           <Field label="Locality (optional)" value={locality} onChangeText={setLocality} editable={!busy} maxLength={160}/>
           <Button title="Add coverage area" tone="outline" onPress={()=>void addArea()} disabled={busy||!city.trim()}/>
         </Card>
-        <Text style={{color:colors.secondary,lineHeight:20}}>Existing services for unverified businesses cannot be listed through the current public endpoint. Verification and portfolio documents are managed separately.</Text>
+        <Text style={{color:colors.secondary,lineHeight:20}}>Services you saved before show here once your business is verified.</Text>
       </>}
     </ScrollView>
   </SafeAreaView>;

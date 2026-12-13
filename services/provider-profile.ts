@@ -1,7 +1,9 @@
 import { api } from './api';
 
 export type ProviderSelf = {
-  id:string;businessName:string;address?:string|null;city?:string|null;
+  id:string;businessName:string;
+  /** Sent by backends from Dec 2026; undefined on older ones. */
+  description?:string|null;address?:string|null;city?:string|null;
   latitude?:number|null;longitude?:number|null;areas?:Array<{id:string;city:string;locality?:string|null}>;
 };
 export type UpdateBusinessDetails = {

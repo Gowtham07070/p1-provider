@@ -14,6 +14,8 @@ export default function Business() {
   const [description,setDescription]=useState('');
   const [descriptionTouched,setDescriptionTouched]=useState(false);
   const [loadedName,setLoadedName]=useState('');
+  // undefined: this backend doesn't send the saved description, so an empty box keeps what was saved.
+  const [savedDescription,setSavedDescription]=useState<string|null|undefined>(undefined);
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState('');
@@ -31,6 +33,7 @@ export default function Business() {
         setProviderId(profile.id);
         setLoadedName(profile.businessName);
         setBusinessName(profile.businessName);
+        if(profile.description!==undefined){setSavedDescription(profile.description);setDescription(profile.description??'');setDescriptionTouched(false);}
       }
     }).catch(cause=>{
       if(!controller.signal.aborted&&ownerRef.current===owner)setError(friendlyError(cause));
@@ -63,6 +66,7 @@ export default function Business() {
       });
       if(result.id!==providerId||ownerRef.current!==user?.id)throw new Error('Provider account changed while saving. Reload and verify your profile.');
       setLoadedName(result.businessName);
+      if(descriptionTouched)setSavedDescription(description.trim());
       setDescriptionTouched(false);
       Alert.alert('Business details saved','Keystone confirmed your profile update. Saving this form does not verify or publish your business; our team still reviews it.',[
         {text:'Continue to dashboard',onPress:()=>router.replace('/(tabs)/dashboard')},
@@ -80,6 +84,6 @@ export default function Business() {
     {error ? <Banner tone="bad" icon="alert">{error}</Banner> : null}
     <Field label="Business name" value={businessName} onChangeText={value=>{setBusinessName(value);setError('')}} editable={!saving} maxLength={120} autoCapitalize="words"/>
     <Field label="What you do" value={description} onChangeText={value=>{setDescription(value);setDescriptionTouched(true);}} multiline editable={!saving} maxLength={400}
-      hint={`Shown on your public profile. ${description.length} of 400 characters.${descriptionTouched ? '' : ' Leave it empty to keep what you saved before.'}`}/>
+      hint={`Shown on your public profile. ${description.length} of 400 characters.${descriptionTouched||savedDescription!==undefined ? '' : ' Leave it empty to keep what you saved before.'}`}/>
   </Screen>;
 }

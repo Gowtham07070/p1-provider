@@ -35,6 +35,7 @@ test('provider coverage form avoids duplicate areas and does not claim public ap
   const screen=await readFile(new URL('../app/(onboarding)/services.tsx',import.meta.url),'utf8');
   assert.match(screen,/profile\.areas\?\.some/);
   assert.match(screen,/savingRef\.current/);
-  assert.match(screen,/not proof of public visibility/);
-  assert.match(screen,/Verification and portfolio documents are managed separately/);
+  assert.match(screen,/Customers see it once your business is verified/);
+  assert.match(screen,/Services you saved before show here once your business is verified/);
+  assert.doesNotMatch(screen,/public endpoint|signed-in provider profile/);
 });
