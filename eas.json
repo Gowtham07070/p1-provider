@@ -1,9 +1,25 @@
 {
-  "cli": { "appVersionSource": "remote" },
+  "cli": {
+    "appVersionSource": "remote"
+  },
   "build": {
+    "preview": {
+      "distribution": "internal",
+      "env": {
+        "NPM_CONFIG_LEGACY_PEER_DEPS": "true",
+        "EXPO_PUBLIC_API_BASE_URL": "https://keystone-sg.onrender.com/api/v1"
+      },
+      "android": {
+        "buildType": "apk"
+      }
+    },
     "production": {
-      "env": { "NPM_CONFIG_LEGACY_PEER_DEPS": "true" },
-      "android": { "buildType": "apk" }
+      "env": {
+        "NPM_CONFIG_LEGACY_PEER_DEPS": "true"
+      },
+      "android": {
+        "buildType": "apk"
+      }
     }
   }
 }

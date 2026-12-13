@@ -11,6 +11,8 @@ web-build/
 .env
 .env.*
 !.env.example
+# Shared test backend address for development builds (public, not a secret).
+!.env.development
 
 # Logs and editor/OS files
 *.log
