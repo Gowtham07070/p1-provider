@@ -40,7 +40,7 @@ export default function AssignmentDetailsScreen() {
   }, [assignmentId, scope, user?.id]);
 
   useEffect(() => { const controller = new AbortController(); load(controller.signal); return () => controller.abort(); }, [load, reload]);
-  useEventRealtime(user?.id, assignment?.eventId ? [assignment.eventId] : [], () => setReload((n) => n + 1), () => { setAssignment(null); setEvent(null); setError('Event access was revoked.'); router.replace('/(tabs)/assignments' as any); });
+  useEventRealtime(user?.id, assignment?.eventId ? [assignment.eventId] : [], () => setReload((n) => n + 1), () => { setAssignment(null); setEvent(null); setError('Event access was revoked.'); router.replace('/assignments' as any); });
 
   const accept = () => Alert.alert('Accept assignment?', 'This will make the assignment operational and allow authorized task execution.', [
     { text: 'Cancel', style: 'cancel' },
@@ -62,7 +62,7 @@ export default function AssignmentDetailsScreen() {
       await eventApi.rejectAssignment(assignment.id, trimmed);
       setRejectOpen(false); setReason('');
       // Drop operational event data immediately after a terminal provider response.
-      setEvent(null); setAssignment(null); router.replace('/(tabs)/assignments' as any);
+      setEvent(null); setAssignment(null); router.replace('/assignments' as any);
     } catch (e) { setError(friendlyError(e)); if (normalizeApiError(e).status === 409) setReload((n) => n + 1); }
     finally { setSubmitting(false); }
   }); };

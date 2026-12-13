@@ -82,12 +82,12 @@ test('provider dashboard shows real invited leads and retains work navigation',a
   assert.match(dashboard,/pendingLeads/);
   assert.match(dashboard,/Lead invitations/);
   assert.match(tabs,/name="messages"/);
-  assert.match(tabs,/name="tasks" options=\{\{href:null\}\}/);
+  assert.doesNotMatch(tabs,/name="tasks"/);
+  assert.match(dashboard,/router\.push\('\/tasks'\)/);
 });
-test('booking lookup never manufactures a booking list or payment',async()=>{
-  const [screen,client]=await Promise.all([read('app/(tabs)/bookings.tsx'),read('services/client.ts')]);
-  assert.match(screen,/Booking list temporarily unavailable/);
-  assert.match(screen,/isUUID\(lookup\.trim\(\)\)/);
-  assert.match(screen,/bookings\/\$\{lookup\.trim\(\)\}/);
-  assert.match(client,/Booking list is unavailable/);
+test('booking screens never manufacture a payment or confirmation',async()=>{
+  const [screen,detail,client]=await Promise.all([read('app/(tabs)/bookings.tsx'),read('app/bookings/[bookingId].tsx'),read('services/client.ts')]);
+  assert.doesNotMatch(client,/bookings = \{[^\n]*(pay|confirm):/);
+  assert.match(detail,/No payment is recorded yet/);
+  assert.doesNotMatch(screen,/post\(/);
 });

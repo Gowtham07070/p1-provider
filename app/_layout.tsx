@@ -8,7 +8,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { ThemeProvider, useTheme } from '@/constants/theme';
 import { AuthMotionProvider, isInstantEntry } from '@/ui/AuthMotion';
 /** Every signed-in route outside the groups, by its file path, so the guard really covers it. */
-const PRIVATE_ROUTES=['assignments/[assignmentId]','bookings/[bookingId]','conversations/[id]','enquiries/[inquiryId]','events/[eventId]','events/[eventId]/coordination','events/[eventId]/tasks/[taskId]','leads/index','leads/[id]','quotations/[quotationId]','quotations/create','schedule'];
+const PRIVATE_ROUTES=['assignments/index','assignments/[assignmentId]','bookings/[bookingId]','conversations/[id]','enquiries/[inquiryId]','events/[eventId]','events/[eventId]/coordination','events/[eventId]/tasks/[taskId]','leads/index','leads/[id]','quotations/index','quotations/[quotationId]','quotations/create','schedule','tasks'];
 const tabsOptions=()=>isInstantEntry()?{animation:'none' as const}:{};
 function Navigation(){const {scheme,colors}=useTheme();const {ready,user}=useAuth();const [reduceMotion,setReduceMotion]=useState(false);
   // Signing out: the guard drops the signed-in screens, but the router would open (auth) with no screen in it. Open welcome.

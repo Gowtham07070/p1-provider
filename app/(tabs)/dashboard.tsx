@@ -176,10 +176,10 @@ export default function Dashboard() {
         <SectionHeading title="Your work" />
         <Group>
           <Cell icon="sparkle" title="Lead invitations" sub="Requests Keystone sent you" onPress={() => router.push('/leads')} />
-          <Cell icon="receipt" title="Quotes" sub="Drafts, sent and revised quotes" onPress={() => router.push('/(tabs)/quotations')} />
-          <Cell icon="briefcase" title="Assignments" sub="Job offers and accepted work" onPress={() => router.push('/(tabs)/assignments')} />
-          <Cell icon="list" title="Tasks" sub="Checklists for your events" onPress={() => router.push('/(tabs)/tasks')} />
-          <Cell icon="calendar" title="Bookings" sub="Look up a booking" onPress={() => router.push('/(tabs)/bookings')} />
+          <Cell icon="receipt" title="Quotes" sub="Drafts, sent and revised quotes" onPress={() => router.push('/quotations')} />
+          <Cell icon="briefcase" title="Assignments" sub="Job offers and accepted work" onPress={() => router.push('/assignments')} />
+          <Cell icon="list" title="Tasks" sub="Checklists for your events" onPress={() => router.push('/tasks')} />
+          <Cell icon="calendar" title="Bookings" sub="Requests and confirmed work" onPress={() => router.push('/(tabs)/bookings')} />
         </Group>
       </>}
     </Screen>

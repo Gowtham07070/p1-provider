@@ -5,7 +5,7 @@ import test from 'node:test';
 const source = async (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
 test('task collection paginates every event and removes assignment N+1 calls', async () => {
-  const code = await source('app/(tabs)/tasks.tsx');
+  const code = await source('app/tasks.tsx');
   assert.match(code, /totalPages/);
   assert.match(code, /eventCache\.tasks/);
   assert.match(code, /i\+=5/);
