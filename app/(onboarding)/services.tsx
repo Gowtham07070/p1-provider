@@ -10,6 +10,10 @@ import { providerProfile, type ProviderSelf } from '@/services/provider-profile'
 import { providerManagement, type ProviderCategory, type ProviderService } from '@/services/provider-management';
 import { SelectField } from '@/components/common/SelectField';
 import { CUSTOM_SERVICE_NAME, customNameProblem, dropdownCategories, isOtherCategory, serviceLabel, serviceRequest } from '@/services/service-choice.mjs';
+import {
+  CUSTOM_AREA_NAME, OTHER_AREA, areaNameProblem, areaOptions, areaRequest, chosenArea, isAreaListed, pincodeDigits, pincodeProblem, servedAreaLabel,
+  type AreaCatalog,
+} from '@/services/area-choice.mjs';
 
 export default function ProviderServices() {
   const {colors}=useTheme();
@@ -21,8 +25,14 @@ export default function ProviderServices() {
   const [nameError,setNameError]=useState('');
   const [basePrice,setBasePrice]=useState('');
   const [description,setDescription]=useState('');
-  const [city,setCity]=useState('');
-  const [locality,setLocality]=useState('');
+  const [catalog,setCatalog]=useState<AreaCatalog>();
+  const [catalogError,setCatalogError]=useState('');
+  const [catalogAttempt,setCatalogAttempt]=useState(0);
+  const [areaChoice,setAreaChoice]=useState('');
+  const [areaName,setAreaName]=useState('');
+  const [pincode,setPincode]=useState('');
+  const [areaNameError,setAreaNameError]=useState('');
+  const [pincodeError,setPincodeError]=useState('');
   const [saved,setSaved]=useState<ProviderService>();
   const [error,setError]=useState('');
   const [loading,setLoading]=useState(true);
@@ -43,12 +53,25 @@ export default function ProviderServices() {
     return ()=>controller.abort();
   },[user?.id,attempt]);
 
+  // The area list loads on its own, so a failure there still leaves the services part of the screen usable.
+  useEffect(()=>{
+    const controller=new AbortController();
+    setCatalogError('');
+    providerManagement.areaCatalog(controller.signal)
+      .then(next=>{if(!controller.signal.aborted)setCatalog(next);})
+      .catch(cause=>{if(!controller.signal.aborted)setCatalogError(friendlyError(cause));});
+    return ()=>controller.abort();
+  },[catalogAttempt]);
+
   const options=useMemo(()=>dropdownCategories(categories),[categories]);
   const chosen=options.find(cat=>cat.id===selected);
   const other=isOtherCategory(chosen);
   const choose=(id:string)=>{setSelected(id);setNameError('');setSaved(undefined);};
+  const areaChoices=useMemo(()=>areaOptions(catalog),[catalog]);
+  const otherArea=areaChoice===OTHER_AREA;
+  const chooseArea=(value:string)=>{setAreaChoice(value);setAreaNameError('');setPincodeError('');setError('');};
 
-  const dirty=Boolean(selected||customName.trim()||basePrice.trim()||description.trim()||city.trim()||locality.trim());
+  const dirty=Boolean(selected||customName.trim()||basePrice.trim()||description.trim()||areaChoice||areaName.trim()||pincode);
   const leave=()=>dirty?Alert.alert('Discard these entries?','Your edits are not saved until Keystone confirms the request.',[
     {text:'Stay',style:'cancel'},{text:'Discard',style:'destructive',onPress:()=>router.back()},
   ]):router.back();
@@ -78,22 +101,23 @@ export default function ProviderServices() {
     finally{savingRef.current=false;setBusy(false);}
   };
   const addArea=async()=>{
-    if(!profile||savingRef.current)return;
-    const place=city.trim(),neighborhood=locality.trim();
-    if(place.length<2||place.length>120){setError('Enter a valid city of 2–120 characters.');return;}
-    if(neighborhood.length>160){setError('Locality must be 160 characters or less.');return;}
-    const exists=profile.areas?.some(area=>
-      area.city.trim().toLowerCase()===place.toLowerCase() &&
-      (area.locality||'').trim().toLowerCase()===neighborhood.toLowerCase()
-    );
-    if(exists){setError('This coverage area is already listed for your business.');return;}
+    if(!profile||!catalog||!areaChoice||savingRef.current)return;
+    if(otherArea){
+      const nameProblem=areaNameProblem(areaName),codeProblem=pincodeProblem(pincode);
+      setAreaNameError(nameProblem??'');setPincodeError(codeProblem??'');
+      if(nameProblem||codeProblem)return;
+    }
+    const input={choice:areaChoice,catalog,name:areaName,pincode};
+    const body=areaRequest(input);
+    if(!body)return;
+    if(isAreaListed(profile.areas,chosenArea(input))){setError('This area is already listed for your business.');return;}
     savingRef.current=true;setBusy(true);setError('');
     try {
-      const added=await providerManagement.addArea(profile.id,{city:place,...(neighborhood?{locality:neighborhood}:{})});
+      const added=await providerManagement.addArea(profile.id,body);
       if(accountRef.current!==user?.id)return;
       setProfile(prev=>prev?{...prev,areas:[...(prev.areas||[]),added]}:prev);
-      setCity('');setLocality('');
-      Alert.alert('Coverage area added','Keystone has stored this area. Your public listing remains subject to approval.');
+      setAreaChoice('');setAreaName('');setPincode('');
+      Alert.alert('Service area added',`${servedAreaLabel(added)} is now on your list of areas. Your public listing remains subject to approval.`);
     }catch(cause){setError(friendlyError(cause));}
     finally{savingRef.current=false;setBusy(false);}
   };
@@ -102,7 +126,7 @@ export default function ProviderServices() {
   return <SafeAreaView edges={['top']} style={[s.safe,{backgroundColor:colors.background}]}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
       <Button title="‹ Back to profile" tone="outline" onPress={leave} disabled={busy}/>
-      <ScreenHeader title="Services & coverage" detail="Choose the services you offer and the cities you serve."/><Button title="Set my business GPS location" tone="outline" onPress={()=>router.push('/(onboarding)/location' as never)}/>
+      <ScreenHeader title="Services & coverage" detail="Choose the services you offer and the areas you serve."/><Button title="Set my business GPS location" tone="outline" onPress={()=>router.push('/(onboarding)/location' as never)}/>
       {error?<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>:null}
       {!profile?<Card><Text style={{color:colors.warning}}>Unable to load your provider profile. Sign in again or retry later.</Text>
         {user?.id?<Button title="Try again" tone="outline" onPress={()=>setAttempt(n=>n+1)}/>:null}</Card>:<>
@@ -126,11 +150,25 @@ export default function ProviderServices() {
           <Text style={[s.title,{color:colors.text}]}>Service areas</Text>
           <Text style={{color:colors.secondary}}>Areas you serve now:</Text>
           {(profile.areas||[]).length?profile.areas!.map(area=>
-            <Text key={area.id} style={{color:colors.text}}>• {area.city}{area.locality?', '+area.locality:''}</Text>
+            <Text key={area.id} style={{color:colors.text}}>• {servedAreaLabel(area)}</Text>
           ):<Text style={{color:colors.secondary}}>You haven’t added any areas yet.</Text>}
-          <Field label="City" value={city} onChangeText={setCity} editable={!busy} maxLength={120}/>
-          <Field label="Locality (optional)" value={locality} onChangeText={setLocality} editable={!busy} maxLength={160}/>
-          <Button title="Add coverage area" tone="outline" onPress={()=>void addArea()} disabled={busy||!city.trim()}/>
+          {catalogError?<View style={{gap:spacing.sm}}>
+            <Text style={{color:colors.warning}}>Couldn’t load the list of areas. {catalogError}</Text>
+            <Button title="Try again" tone="outline" onPress={()=>setCatalogAttempt(n=>n+1)}/>
+          </View>:!catalog?<Text style={{color:colors.secondary}}>Loading areas…</Text>:<>
+            <Text style={{color:colors.secondary}}>Pick an area from the list; each one shows its pincode. If yours is not listed, pick Other area and type its name and pincode.</Text>
+            <SelectField label="Area" placeholder="Choose an area" value={areaChoice} onChange={chooseArea} disabled={busy}
+              options={areaChoices} searchable searchPlaceholder="Search by area or pincode"
+              noMatchMessage="No listed area matches. Pick Other area to type it in."/>
+            {otherArea?<>
+              <Field label="Area name" placeholder="For example, Kodichikkanahalli" value={areaName} editable={!busy} maxLength={CUSTOM_AREA_NAME.max}
+                autoCapitalize="words" error={areaNameError||undefined} onChangeText={text=>{setAreaName(text);if(areaNameError)setAreaNameError('');}}/>
+              <Field label="Pincode" placeholder="6 digits, like 560076" value={pincode} editable={!busy} maxLength={6} keyboardType="number-pad"
+                error={pincodeError||undefined} onChangeText={text=>{setPincode(pincodeDigits(text));if(pincodeError)setPincodeError('');}}/>
+            </>:null}
+            <Button title={busy?'Saving…':'Add service area'} tone="outline" onPress={()=>void addArea()}
+              disabled={busy||!areaChoice||(otherArea&&(!areaName.trim()||pincode.length!==6))}/>
+          </>}
         </Card>
         <Text style={{color:colors.secondary,lineHeight:20}}>Services you saved before show here once your business is verified.</Text>
       </>}
