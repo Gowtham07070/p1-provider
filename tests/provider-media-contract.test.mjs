@@ -138,5 +138,7 @@ test('the upload screen sends the file and creates its record in one step, with 
   assert.match(verification,/Replace this document/);
   assert.match(verification,/purpose:'verification',documentType/);
   assert.match(onboarding,/media\?purpose=portfolio/);
-  assert.match(profile,/Portfolio & verification documents/);
+  assert.match(profile,/title="Portfolio photos"[^\n]*media\?purpose=portfolio/);
+  assert.match(profile,/title="Verification & listing status"[^\n]*\/\(onboarding\)\/verification/);
+  assert.doesNotMatch(profile,/\/\(onboarding\)\/media'/);
 });

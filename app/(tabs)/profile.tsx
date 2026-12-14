@@ -28,7 +28,7 @@ export default function Profile(){
       <Button title="Set business GPS location" tone="outline" onPress={()=>router.push('/(onboarding)/location' as never)}/>
       <Button title="Edit business details" tone="outline" onPress={()=>router.push('/(onboarding)/business' as never)}/>
       <Button title="Manage services & coverage" tone="outline" onPress={()=>router.push('/(onboarding)/services' as never)}/>
-      <Button title="Portfolio & verification documents" tone="outline" onPress={()=>router.push('/(onboarding)/media' as never)}/>
+      <Button title="Portfolio photos" tone="outline" onPress={()=>router.push('/(onboarding)/media?purpose=portfolio' as never)}/>
       <Button title="Messages" tone="outline" onPress={()=>router.push('/(tabs)/messages' as never)}/>
       <Button title="Booking status" tone="outline" onPress={()=>router.push('/(tabs)/bookings' as never)}/>
       <Text style={[styles.heading,{color:colors.text}]}>Appearance</Text>
