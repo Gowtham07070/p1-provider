@@ -2,7 +2,7 @@ import { api } from './api';
 import { isUUID } from './provider-readiness.mjs';
 export type VerificationDocument={
   id:string;providerId:string;documentType:string;status:string;notes?:string|null;
-  submittedAt?:string;reviewedAt?:string|null;
+  mediaId?:string|null;submittedAt?:string;reviewedAt?:string|null;
 };
 export const providerVerification={
   records:async(providerId:string,signal?:AbortSignal)=>{

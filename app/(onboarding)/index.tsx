@@ -50,7 +50,7 @@ export default function Setup() {
     { key: 'location', title: 'Location and travel', sub: located ? [profile?.address, profile?.city].filter(Boolean).join(', ') || 'Location saved' : 'Pin your business on the map', href: '/(onboarding)/location' as Href, icon: 'pin', state: profile ? (located ? 'done' : 'todo') : undefined },
     { key: 'services', title: 'Services', sub: profile?.areas?.length ? `${profile.areas.length} area${profile.areas.length === 1 ? '' : 's'} covered` : 'What you offer and where you work', href: '/(onboarding)/services' as Href, icon: 'sparkle', state: profile ? (profile.areas?.length ? 'done' : 'todo') : undefined },
     // The app can't count portfolio photos yet, so this stays "To do" (as in the design) until it can.
-    { key: 'portfolio', title: 'Portfolio', sub: 'Add at least 6 photos of your work', href: '/(onboarding)/media' as Href, icon: 'image', state: profile ? 'todo' : undefined },
+    { key: 'portfolio', title: 'Portfolio', sub: 'Add at least 6 photos of your work', href: '/(onboarding)/media?purpose=portfolio' as Href, icon: 'image', state: profile ? 'todo' : undefined },
     { key: 'documents', title: 'Documents', sub: 'ID, business proof and bank account', href: '/(onboarding)/verification' as Href, icon: 'shield', state: docState },
   ];
   const next = steps.find(s => s.state !== 'done' && s.state !== 'waiting');

@@ -60,7 +60,7 @@ test('verification screen uses owner-specific evidence and fail-closed publicati
   const [screen,service]=await Promise.all([read('app/(onboarding)/verification.tsx'),read('services/provider-verification.ts')]);
   assert.match(screen,/providerVerification\.records/);
   assert.match(screen,/providerVerification\.published/);
-  assert.match(screen,/Upload or resubmit documents/);
+  assert.match(screen,/Upload a document/);
   assert.match(service,/\/providers\/\$\{encodeURIComponent\(providerId\)\}\/verifications/);
 });
 test('provider messaging is only across authenticated conversation endpoints',async()=>{

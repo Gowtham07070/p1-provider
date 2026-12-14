@@ -3,6 +3,7 @@ import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 import ts from 'typescript';
+import * as documentFlow from '../services/document-flow.mjs';
 
 async function harness(options={}) {
   const source=await readFile(new URL('../services/provider-media.ts',import.meta.url),'utf8');
@@ -12,12 +13,18 @@ async function harness(options={}) {
   const api={
     post:async(path,body)=>{calls.push({method:'POST',path,body});
       if(path==='/media/uploads')return{data:{id:'media-1',state:'UPLOADING',created:true}};
-      if(path.endsWith('/scan'))return{data:{id:'media-1',state:'AVAILABLE'}};
+      if(path.endsWith('/scan'))return{data:{id:'media-1',state:options.scanState??'AVAILABLE'}};
       if(path.endsWith('/portfolio'))return{data:{id:'portfolio-1',approved:false}};
-      if(path.endsWith('/verifications'))return{data:{id:'verification-1',status:'PENDING'}};
+      if(path.endsWith('/verifications')){
+        if(options.verificationFails)throw Object.assign(new Error('Network request failed'),{status:0});
+        return{data:{id:'verification-1',status:'PENDING'}};
+      }
       throw new Error('Unexpected POST route '+path);
     },
-    get:async(path)=>{calls.push({method:'GET',path});return{data:{id:'media-1',state}};},
+    get:async(path)=>{calls.push({method:'GET',path});
+      if(path.endsWith('/verifications'))return{data:options.records??[]};
+      const next=options.states?.length?options.states.shift():state;
+      return{data:{id:'media-1',state:next}};},
   };
   const policy={version:1,purposes:{
     VENDOR_PORTFOLIO:{'image/jpeg':{maxBytes:4000}},
@@ -30,6 +37,7 @@ async function harness(options={}) {
   vm.runInNewContext(js,{module,exports:module.exports,require:name=>{
     if(name==='expo-file-system')return {File:MockFile};
     if(name==='expo/fetch')return {fetch:async(url,init)=>{calls.push({method:'PUT',path:url,headers:init.headers});return{ok:true,status:200};}};
+    if(name==='./document-flow.mjs')return documentFlow;
     if(name==='./api')return {api,API_BASE_URL:'https://api.keystone.test/api/v1',accessToken:async()=> 'access-token'};
     if(name==='./media-upload-policy')return {getMediaUploadPolicy:async()=>policy,
       validatePickedMediaFile:(_policy,context,file)=>{
@@ -87,14 +95,48 @@ test('attachments are refused before AVAILABLE and submitted only to private pro
   ]);
 });
 
-test('provider UI separates transfer from submission and never labels uploaded media public',async()=>{
-  const [page,profile]=await Promise.all([
+test('waiting for the scan polls until AVAILABLE, asking for a scan once when the file waits for one',async()=>{
+  const h=await harness({states:['QUARANTINED','SCANNING','AVAILABLE'],scanState:'SCANNING'});
+  const waits=[],seen=[];
+  const ready=await h.media.waitUntilAvailable('media-1',{delays:[5,10,20],sleep:async ms=>{waits.push(ms);},onState:s=>seen.push(s)});
+  assert.equal(ready.state,'AVAILABLE');
+  assert.deepEqual(waits,[5,10]);
+  assert.deepEqual(seen,['QUARANTINED','SCANNING','SCANNING','AVAILABLE']);
+  assert.equal(h.calls.filter(c=>c.path.endsWith('/scan')).length,1);
+});
+
+test('a refused file fails at once with a clear message, and a slow scan says the file is kept',async()=>{
+  const refused=await harness({states:['REJECTED']});
+  await assert.rejects(refused.media.waitUntilAvailable('media-1',{delays:[1],sleep:async()=>{}}),/did not accept this file/);
+  const slow=await harness({state:'SCANNING'});
+  await assert.rejects(slow.media.waitUntilAvailable('media-1',{delays:[1,1],sleep:async()=>{}}),
+    error=>error.name==='ScanPendingError'&&/not need to upload it again/.test(error.message));
+});
+
+test('a verification submit whose answer was lost finds the record that already holds the file',async()=>{
+  const recovered=await harness({verificationFails:true,records:[{id:'verification-9',status:'PENDING',mediaId:'media-1'}]});
+  const record=await recovered.media.submitVerificationDocument('provider-1','media-1','BUSINESS_REGISTRATION');
+  assert.equal(record.id,'verification-9');
+  const lost=await harness({verificationFails:true,records:[{id:'verification-8',status:'PENDING',mediaId:'other-file'}]});
+  await assert.rejects(lost.media.submitVerificationDocument('provider-1','media-1','BUSINESS_REGISTRATION'),/Network request failed/);
+});
+
+test('the upload screen sends the file and creates its record in one step, with no silent default purpose',async()=>{
+  const [page,verification,onboarding,profile]=await Promise.all([
     readFile(new URL('../app/(onboarding)/media.tsx',import.meta.url),'utf8'),
+    readFile(new URL('../app/(onboarding)/verification.tsx',import.meta.url),'utf8'),
+    readFile(new URL('../app/(onboarding)/index.tsx',import.meta.url),'utf8'),
     readFile(new URL('../app/(tabs)/profile.tsx',import.meta.url),'utf8'),
   ]);
-  assert.match(page,/status\.state!=='AVAILABLE'|pending\.media\.state!=='AVAILABLE'/);
+  assert.match(page,/useState<ProviderUploadContext\|null>\(intent\.context\)/);
+  assert.doesNotMatch(page,/useState<ProviderUploadContext>\('VENDOR_PORTFOLIO'\)/);
+  assert.match(page,/waitUntilAvailable\(/);
+  assert.match(page,/submitVerificationDocument\(profile\.id,ready\.id/);
+  assert.match(page,/Try again sends it without uploading it again/);
   assert.match(page,/copyToCacheDirectory:true/);
-  assert.match(page,/staff approval/i);
   assert.match(page,/busyRef\.current/);
+  assert.match(verification,/Replace this document/);
+  assert.match(verification,/purpose:'verification',documentType/);
+  assert.match(onboarding,/media\?purpose=portfolio/);
   assert.match(profile,/Portfolio & verification documents/);
 });

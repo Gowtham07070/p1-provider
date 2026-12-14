@@ -2,6 +2,7 @@ import { File } from 'expo-file-system';
 import { fetch as expoFetch } from 'expo/fetch';
 import { api, API_BASE_URL, accessToken } from './api';
 import { getMediaUploadPolicy, validatePickedMediaFile } from './media-upload-policy';
+import { SCAN_WAIT_DELAYS_MS, fileProblem, findSubmission, scanStep } from './document-flow.mjs';
 
 export type ProviderUploadContext = 'VENDOR_PORTFOLIO' | 'VERIFICATION_DOCUMENT';
 export type PickedProviderFile = {uri:string;name:string;size?:number|null;mimeType?:string|null};
@@ -77,13 +78,72 @@ export async function publishPortfolioSubmission(providerId:string,mediaId:strin
   return item;
 }
 
-export async function submitVerificationDocument(providerId:string,mediaId:string,documentType:string,notes?:string){
+/** Raised when Keystone has stored the file but has not finished its security scan in the time the app waits. */
+export class ScanPendingError extends Error {
+  readonly state:string;
+  constructor(state:string){
+    super('Keystone is still checking this file. Tap Try again in a moment; you will not need to upload it again.');
+    this.name='ScanPendingError';this.state=state;
+  }
+}
+
+function pause(ms:number,signal?:AbortSignal){
+  return new Promise<void>((resolve,reject)=>{
+    if(signal?.aborted){reject(new Error('Upload cancelled.'));return;}
+    const timer=setTimeout(()=>{signal?.removeEventListener('abort',stop);resolve();},ms);
+    const stop=()=>{clearTimeout(timer);reject(new Error('Upload cancelled.'));};
+    signal?.addEventListener('abort',stop,{once:true});
+  });
+}
+
+/**
+ * Waits for Keystone's security scan to finish, asking for a scan once when the file is waiting for one. Returns the file once it is
+ * AVAILABLE; throws a clear error when Keystone refused the file, and ScanPendingError when the scan is still running after the wait.
+ */
+export async function waitUntilAvailable(
+  id:string,
+  options:{signal?:AbortSignal;delays?:readonly number[];sleep?:(ms:number,signal?:AbortSignal)=>Promise<void>;onState?:(state:string)=>void}={},
+):Promise<ProviderMediaRecord>{
+  const delays=options.delays??SCAN_WAIT_DELAYS_MS,sleep=options.sleep??pause;
+  let media=await getProviderMediaStatus(id,options.signal),scanRequested=false,waited=0;
+  for(;;){
+    options.onState?.(media.state);
+    const step=scanStep(media.state);
+    if(step==='ready')return media;
+    if(step==='failed')throw new Error(fileProblem(media.state)??'Keystone did not accept this file.');
+    if(step==='scan'&&!scanRequested){
+      scanRequested=true;
+      try{media=await requestProviderMediaScan(id);continue;}
+      catch{/* The scanner may be busy; keep checking the status instead. */}
+    }
+    if(waited>=delays.length)throw new ScanPendingError(media.state);
+    await sleep(delays[waited]!,options.signal);
+    waited+=1;
+    media=await getProviderMediaStatus(id,options.signal);
+  }
+}
+
+export type SubmittedVerification={id:string;status:string;mediaId?:string|null};
+
+/**
+ * Creates the verification record that points at this uploaded file, so Keystone staff open the new file from storage through the
+ * server. If an earlier attempt reached Keystone but its answer was lost, the existing record for the same file is returned instead
+ * of failing, so tapping Try again never leaves the document unsent.
+ */
+export async function submitVerificationDocument(providerId:string,mediaId:string,documentType:string,notes?:string):Promise<SubmittedVerification>{
   const {data:status}=await api.get<ProviderMediaRecord>(`/media/${encodeURIComponent(mediaId)}/status`);
   if(status?.id!==mediaId || status.state!=='AVAILABLE')
     throw new Error('This file has not passed the Keystone security scan yet.');
-  const {data:item}=await api.post<{id:string;status:string}>(`/providers/${encodeURIComponent(providerId)}/verifications`,{
-    documentType,notes:notes?.trim()||undefined,mediaId,
-  });
-  if(!item?.id)throw new Error('Keystone did not confirm the verification submission.');
-  return item;
+  try{
+    const {data:item}=await api.post<SubmittedVerification>(`/providers/${encodeURIComponent(providerId)}/verifications`,{
+      documentType,notes:notes?.trim()||undefined,mediaId,
+    });
+    if(!item?.id)throw new Error('Keystone did not confirm the verification submission.');
+    return item;
+  }catch(cause){
+    const existing=await api.get<SubmittedVerification[]>(`/providers/${encodeURIComponent(providerId)}/verifications`)
+      .then(({data})=>findSubmission(Array.isArray(data)?data:[],mediaId)).catch(()=>null);
+    if(existing)return existing;
+    throw cause;
+  }
 }

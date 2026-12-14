@@ -9,6 +9,7 @@ import { friendlyError } from '@/services/api';
 import { providerProfile } from '@/services/provider-profile';
 import { providerVerification, type VerificationDocument } from '@/services/provider-verification';
 import { verificationView } from '@/services/provider-readiness.mjs';
+import { VERIFICATION_DOCUMENT_TYPES, documentTypeLabel } from '@/services/document-flow.mjs';
 
 export default function VerificationStatusScreen(){
   const {colors}=useTheme();
@@ -47,6 +48,7 @@ export default function VerificationStatusScreen(){
     return()=>abort.abort();
   },[user?.id,reload]));
   const refresh=()=>{setRefreshing(true);setReload(v=>v+1)};
+  const replace=(documentType:string)=>router.push({pathname:'/(onboarding)/media',params:{purpose:'verification',documentType}} as never);
   const state=verificationView(records,listed);
   return <SafeAreaView edges={['top']} style={[styles.safe,{backgroundColor:colors.background}]}>
     <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary}/>}>
@@ -64,14 +66,16 @@ export default function VerificationStatusScreen(){
         </Card>
         <Text style={[styles.heading,{color:colors.text}]}>Submitted documents</Text>
         {records.length?records.map(record=><Card key={record.id}>
-          <Text style={[styles.doc,{color:colors.text}]}>{record.documentType.replaceAll('_',' ')}</Text>
+          <Text style={[styles.doc,{color:colors.text}]}>{documentTypeLabel(record.documentType)}</Text>
           <StatusBadge status={record.status}/>
           {record.submittedAt?<Text style={{color:colors.secondary}}>Submitted {new Date(record.submittedAt).toLocaleDateString('en-IN')}</Text>:null}
           {record.reviewedAt?<Text style={{color:colors.secondary}}>Reviewed {new Date(record.reviewedAt).toLocaleDateString('en-IN')}</Text>:null}
           {record.notes?<Text style={[styles.body,{color:colors.secondary}]}>Your submitted note: {record.notes}</Text>:null}
+          {record.status!=='VERIFIED'&&VERIFICATION_DOCUMENT_TYPES.includes(record.documentType)
+            ?<Button title="Replace this document" tone="outline" onPress={()=>replace(record.documentType)}/>:null}
         </Card>):<Empty title="No verification documents" detail="Submit your business evidence for staff review. Publication is not automatic."/>}
       </>}
-      <Button title="Upload or resubmit documents" onPress={()=>router.push('/(onboarding)/media' as never)}/>
+      <Button title="Upload a document" onPress={()=>router.push({pathname:'/(onboarding)/media',params:{purpose:'verification'}} as never)}/>
       <Button title="Edit business details" tone="outline" onPress={()=>router.push('/(onboarding)/business' as never)}/>
       <Button title="Set business location" tone="outline" onPress={()=>router.push('/(onboarding)/location' as never)}/>
       <Button title="Manage services & coverage" tone="outline" onPress={()=>router.push('/(onboarding)/services' as never)}/>
