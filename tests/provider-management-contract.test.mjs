@@ -31,6 +31,12 @@ test('provider categories, service upsert and areas match real backend endpoints
   ]);
   assert.deepEqual(JSON.parse(JSON.stringify(calls[1].body)),{categoryId:'category-1',basePrice:'5000.00'});
 });
+test('a service under Other sends the partner\'s own name with it',async()=>{
+  const {api,calls}=await client();
+  const saved=await api.saveService('provider-1',{categoryId:'other-1',customName:'Balloon decor'});
+  assert.equal(saved.customName,'Balloon decor');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0].body)),{categoryId:'other-1',customName:'Balloon decor'});
+});
 test('provider coverage form avoids duplicate areas and does not claim public approval',async()=>{
   const screen=await readFile(new URL('../app/(onboarding)/services.tsx',import.meta.url),'utf8');
   assert.match(screen,/profile\.areas\?\.some/);

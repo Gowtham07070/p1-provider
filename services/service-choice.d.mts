@@ -1,0 +1,10 @@
+export type ServiceCategoryOption = { id: string; name: string; slug?: string };
+export type ServiceRequestBody = { categoryId: string; customName?: string; basePrice?: string; description?: string };
+export declare const OTHER_CATEGORY_SLUG: 'other';
+export declare const CUSTOM_SERVICE_NAME: Readonly<{ min: number; max: number }>;
+export declare function isOtherCategory(category: ServiceCategoryOption | null | undefined): boolean;
+export declare function dropdownCategories<T extends ServiceCategoryOption>(categories: readonly T[]): T[];
+export declare function tidyServiceName(value: string | null | undefined): string;
+export declare function customNameProblem(value: string | null | undefined): string | null;
+export declare function serviceRequest(input: { category?: ServiceCategoryOption | null; customName?: string; basePrice?: string; description?: string }): ServiceRequestBody | null;
+export declare function serviceLabel(service: { customName?: string | null } | null | undefined, category: { name: string } | null | undefined): string;
