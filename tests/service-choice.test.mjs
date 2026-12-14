@@ -46,7 +46,7 @@ test('a saved service is named by the partner\'s own name under Other, otherwise
 
 test('the services screen uses the dropdown with an Other name field, not a long list of options', async () => {
   const screen = await readFile(new URL('../app/(onboarding)/services.tsx', import.meta.url), 'utf8');
-  assert.match(screen, /<SelectField\b/);
+  assert.match(screen, /<MultiSelectField\b/);
   assert.match(screen, /label="Your service"/);
   assert.match(screen, /serviceRequest\(/);
   assert.doesNotMatch(screen, /accessibilityRole="radio"/);

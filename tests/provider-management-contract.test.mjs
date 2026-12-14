@@ -12,6 +12,7 @@ async function client(catalog=CATALOG) {
   const fakeApi={
     get:async(url)=>{calls.push({method:'GET',url});return {data:url==='/service-areas/catalog'?catalog:[{id:'category-1',name:'Decoration'}]};},
     post:async(url,body)=>{calls.push({method:'POST',url,body});return {data:{id:'saved-1',...body}};},
+    delete:async(url)=>{calls.push({method:'DELETE',url});return {data:{removed:true}};},
   };
   const module={exports:{}};
   vm.runInNewContext(js,{module,exports:module.exports,require:name=>{
@@ -63,8 +64,25 @@ test('an area list without pincodes or ids is refused rather than shown',async()
 });
 test('the coverage form picks areas from a searchable dropdown with Other area, not free-text city fields',async()=>{
   const screen=await readFile(new URL('../app/(onboarding)/services.tsx',import.meta.url),'utf8');
-  assert.match(screen,/<SelectField label="Area"[\s\S]*?searchable/);
+  // Several areas are ticked at once from the searchable list; each is sent by its id.
+  assert.match(screen,/<MultiSelectField label="Areas"[\s\S]*?searchPlaceholder="Search by area or pincode"/);
+  assert.match(screen,/areaRequest\(\{choice,catalog,name:'',pincode:''\}\)/);
   assert.match(screen,/label="Pincode"[\s\S]*?keyboardType="number-pad"/);
   assert.doesNotMatch(screen,/label="City"|Locality \(optional\)/);
   assert.match(screen,/areaRequest\(input\)/);
+});
+
+test('an area the business serves can be removed, and the screen offers it on each area',async()=>{
+  const {api,calls}=await client();
+  await api.removeArea('provider-1','area 7');
+  assert.deepEqual(calls.map(c=>[c.method,c.url]),[['DELETE','/providers/provider-1/areas/area%207']]);
+  const screen=await readFile(new URL('../app/(onboarding)/services.tsx',import.meta.url),'utf8');
+  assert.match(screen,/providerManagement\.removeArea\(profile\.id,area\.id\)/);
+  // An area Keystone already lists (409) counts as added rather than failing the batch.
+  assert.match(screen,/statusOf\(cause\)===409/);
+});
+test('services are chosen several at a time, each with its own price',async()=>{
+  const screen=await readFile(new URL('../app/(onboarding)/services.tsx',import.meta.url),'utf8');
+  assert.match(screen,/<MultiSelectField label="Services"[^>]*values=\{selected\}/);
+  assert.match(screen,/basePrice:\(prices\[category\.id\]\?\?''\)\.trim\(\)/);
 });

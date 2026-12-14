@@ -34,4 +34,8 @@ export const providerManagement = {
     if(!result?.id)throw new Error('Keystone did not confirm the service area.');
     return result;
   },
+  /** Takes an area off the business's list. */
+  removeArea: async(providerId:string,areaId:string) => {
+    await api.delete(`/providers/${encodeURIComponent(providerId)}/areas/${encodeURIComponent(areaId)}`);
+  },
 };
