@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { keyboardBehavior } from '@/ui/keyboard';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { EventCard, EventError, EventHeading, EventLoading, EventText } from '@/components/events/EventsUI';
 import { useTheme } from '@/constants/theme';
@@ -90,7 +91,7 @@ export default function AssignmentDetailsScreen() {
       {error ? <Text accessibilityRole="alert" style={[s.error,{color:colors.danger}]}>{error}</Text> : null}
     </ScrollView>
     <Modal visible={rejectOpen} transparent animationType="fade" onRequestClose={() => setRejectOpen(false)}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.modalBackdrop}>
+      <KeyboardAvoidingView behavior={keyboardBehavior('modal')} style={s.modalBackdrop}>
         <View style={[s.modal,{backgroundColor:colors.background}]}>
           <Text style={[s.modalTitle,{color:colors.text}]}>Reject assignment</Text>
           <Text style={[s.modalHint,{color:colors.secondary}]}>Please provide a reason for the event team.</Text>

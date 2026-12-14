@@ -4,6 +4,7 @@ import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-nat
 import { Icon, type IconName } from './Icon';
 import { useTokens } from './useTokens';
 import { useAuthMotion } from './AuthMotion';
+import { hidesTabBarForKeyboard, useKeyboardVisible } from './keyboard';
 
 type BarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
@@ -22,6 +23,8 @@ export function TabBar({ state, emitter, navigateToTab, insets, badges }: BarPro
   const { reveal } = useAuthMotion();
   // The design leaves 30 pt under the labels on a phone with a home indicator (34 pt inset).
   const bottom = Math.max(insets.bottom - 4, Platform.OS === 'android' ? 16 : 6);
+  const keyboardVisible = useKeyboardVisible();
+  if (hidesTabBarForKeyboard(Platform.OS, keyboardVisible)) return null;
   return (
     <Animated.View
       accessibilityRole="tablist"

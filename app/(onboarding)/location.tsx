@@ -1,7 +1,8 @@
 import * as Location from 'expo-location';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { keyboardBehavior } from '@/ui/keyboard';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, Field, Loading, ScreenHeader, StatusBadge } from '@/components/common/UI';
 import { radius, spacing, useTheme } from '@/constants/theme';
@@ -99,7 +100,7 @@ export default function BusinessLocation(){
   };
   if(loading)return <Loading label="Loading saved business location…"/>;
   return <SafeAreaView edges={['top']} style={[styles.safe,{backgroundColor:colors.background}]}>
-    <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS==='ios'?'padding':undefined}>
+    <KeyboardAvoidingView style={styles.safe} behavior={keyboardBehavior('screen')}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Button title="‹ Back" tone="outline" onPress={leave} disabled={busy||locating}/>
         <ScreenHeader title="Business location" detail="Set your business base. Your device location is requested only when you press Use my current location."/>

@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { keyboardBehavior } from '@/ui/keyboard';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, Empty, ErrorState, Loading, ScreenHeader } from '@/components/common/UI';
 import { radius, spacing, useTheme } from '@/constants/theme';
@@ -161,7 +162,7 @@ export default function ConversationDetails(){
   if(error&&!conversation)return <ErrorState message={error} onRetry={refresh}/>;
   const rows=[...items].reverse();
   return <SafeAreaView edges={['top']} style={[styles.safe,{backgroundColor:colors.background}]}>
-    <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS==='ios'?'padding':undefined}>
+    <KeyboardAvoidingView style={styles.safe} behavior={keyboardBehavior('screen')}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary}/>}>
         <Button title="‹ Messages" tone="outline" onPress={()=>router.back()}/>

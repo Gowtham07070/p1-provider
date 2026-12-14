@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MotionLogo, useAuthMotion } from './AuthMotion';
 import { OfflineStrip } from './Feedback';
 import { Icon, type IconName } from './Icon';
+import { footerBottomPadding, keyboardBehavior, useKeyboardVisible } from './keyboard';
 import { type } from './tokens';
 import { useTokens } from './useTokens';
 
@@ -48,6 +49,7 @@ export function Screen({ header, children, footer, tabs, scroll = true, offline,
   const chrome = chromeOpacity ? { opacity: chromeOpacity } : null;
   const revealed = header.kind === 'brand' ? { opacity: reveal } : null;
   const insets = useSafeAreaInsets();
+  const keyboardVisible = useKeyboardVisible();
   const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
   const body = scroll ? (
     <ScrollView
@@ -100,10 +102,10 @@ export function Screen({ header, children, footer, tabs, scroll = true, offline,
           ) : null}
         </Animated.View>
       ) : null}
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={keyboardBehavior('screen')}>
         <Animated.View style={[{ flex: 1 }, revealed]}>{body}</Animated.View>
         {footer ? (
-          <Animated.View style={[styles.actionbar, { borderTopColor: t.separator, backgroundColor: t.foundation, paddingBottom: tabs ? 12 : Math.max(insets.bottom, 34) }, chrome]}>
+          <Animated.View style={[styles.actionbar, { borderTopColor: t.separator, backgroundColor: t.foundation, paddingBottom: tabs ? 12 : footerBottomPadding({ platform: Platform.OS, keyboardVisible, safeBottom: insets.bottom, minimum: 34, compact: 12 }) }, chrome]}>
             {footer}
           </Animated.View>
         ) : null}
