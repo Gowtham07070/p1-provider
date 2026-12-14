@@ -131,8 +131,11 @@ test('the upload screen sends the file and creates its record in one step, with 
   assert.match(page,/useState<ProviderUploadContext\|null>\(intent\.context\)/);
   assert.doesNotMatch(page,/useState<ProviderUploadContext>\('VENDOR_PORTFOLIO'\)/);
   assert.match(page,/waitUntilAvailable\(/);
-  assert.match(page,/submitVerificationDocument\(profile\.id,ready\.id/);
-  assert.match(page,/Try again sends it without uploading it again/);
+  assert.match(page,/submitVerificationDocument\(profile!\.id,ready\.id/);
+  assert.match(page,/Files already stored are not uploaded again/);
+  // Portfolio photos can be chosen several at a time; a verification document stays a single file.
+  assert.match(page,/multiple:portfolio/);
+  assert.match(page,/type:portfolio\?'image\/\*':'\*\/\*'/);
   assert.match(page,/copyToCacheDirectory:true/);
   assert.match(page,/busyRef\.current/);
   assert.match(verification,/Replace this document/);

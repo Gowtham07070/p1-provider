@@ -57,3 +57,29 @@ test('the send button explains what is still missing', () => {
   assert.equal(sendProblem({ context: 'VERIFICATION_DOCUMENT', documentType: 'GST_CERTIFICATE', title: '', file }), null);
   assert.equal(sendProblem({ context: 'VENDOR_PORTFOLIO', documentType: null, title: 'Stage setup', file }), null);
 });
+
+test('picking more portfolio photos adds to the list, skips repeats and stops at the batch limit', async () => {
+  const { MAX_PORTFOLIO_BATCH, mergePicked } = await import('../services/document-flow.mjs');
+  const photo = (n, size = 1000 + n) => ({ uri: `file:///p${n}.jpg`, name: `p${n}.jpg`, size, mimeType: 'image/jpeg' });
+  assert.equal(MAX_PORTFOLIO_BATCH, 10);
+  const first = mergePicked([], [photo(1), photo(2)]);
+  assert.deepEqual(first.files.map(f => f.name), ['p1.jpg', 'p2.jpg']);
+  assert.equal(first.dropped, 0);
+  const again = mergePicked(first.files, [{ ...photo(2), uri: 'file:///copy-of-p2.jpg' }, photo(3)]);
+  assert.deepEqual(again.files.map(f => f.name), ['p1.jpg', 'p2.jpg', 'p3.jpg']);
+  const full = mergePicked([], Array.from({ length: 13 }, (_, i) => photo(i)));
+  assert.equal(full.files.length, 10);
+  assert.equal(full.dropped, 3);
+  assert.deepEqual(mergePicked(null, [null, { uri: '', name: 'x' }, { uri: 'file:///y', name: '' }]).files, []);
+});
+
+test('photos sent together are numbered; a single photo keeps the title as typed, within 140 characters', async () => {
+  const { portfolioItemTitle } = await import('../services/document-flow.mjs');
+  assert.equal(portfolioItemTitle('  Wedding stage ', 0, 1), 'Wedding stage');
+  assert.equal(portfolioItemTitle('Wedding stage', 0, 6), 'Wedding stage 1');
+  assert.equal(portfolioItemTitle('Wedding stage', 5, 6), 'Wedding stage 6');
+  const long = 'x'.repeat(140);
+  assert.equal(portfolioItemTitle(long, 0, 1).length, 140);
+  assert.equal(portfolioItemTitle(long, 9, 10).length, 140);
+  assert.ok(portfolioItemTitle(long, 9, 10).endsWith(' 10'));
+});

@@ -71,3 +71,32 @@ export function sendProblem({ context, documentType, title, file }) {
   if (!file) return 'Choose a file.';
   return null;
 }
+
+/** The most portfolio photos chosen and sent in one go. Each is uploaded, scanned and submitted in turn. */
+export const MAX_PORTFOLIO_BATCH = 10;
+
+/**
+ * Adds newly picked files to those already chosen: a file picked twice (same name and size) is kept once, and the list stops at `max`.
+ * Returns the merged list and how many picked files were left out because the list was full.
+ */
+export function mergePicked(existing, picked, max = MAX_PORTFOLIO_BATCH) {
+  const out = Array.isArray(existing) ? [...existing] : [];
+  const seen = new Set(out.map(file => `${file.name}|${file.size ?? ''}`));
+  let dropped = 0;
+  for (const file of Array.isArray(picked) ? picked : []) {
+    if (!file || typeof file.uri !== 'string' || !file.uri || typeof file.name !== 'string' || !file.name) continue;
+    const key = `${file.name}|${file.size ?? ''}`;
+    if (seen.has(key)) continue;
+    if (out.length >= max) { dropped += 1; continue; }
+    seen.add(key); out.push(file);
+  }
+  return { files: out, dropped };
+}
+
+/** The title each portfolio photo is saved with: the title as typed for one photo, numbered ("Wedding stage 2") when several are sent together. */
+export function portfolioItemTitle(base, index, count) {
+  const title = typeof base === 'string' ? base.trim() : '';
+  if (!(count > 1)) return title.slice(0, 140);
+  const suffix = ` ${index + 1}`;
+  return title.slice(0, 140 - suffix.length).trimEnd() + suffix;
+}

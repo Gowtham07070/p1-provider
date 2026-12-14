@@ -1,7 +1,7 @@
 import * as DocumentPicker from 'expo-document-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, Field, Loading, ScreenHeader, StatusBadge } from '@/components/common/UI';
 import { spacing, useTheme } from '@/constants/theme';
@@ -13,17 +13,16 @@ import {
   type PickedProviderFile, type ProviderMediaRecord, type ProviderUploadContext,
 } from '@/services/provider-media';
 import {
-  VERIFICATION_DOCUMENT_TYPES, documentTypeLabel, fileProblem, sendProblem, uploadIntent,
+  MAX_PORTFOLIO_BATCH, VERIFICATION_DOCUMENT_TYPES, documentTypeLabel, fileProblem, mergePicked, portfolioItemTitle, sendProblem, uploadIntent,
 } from '@/services/document-flow.mjs';
 
-type Phase='idle'|'uploading'|'scanning'|'submitting'|'done';
-type Uploaded={context:ProviderUploadContext;media:ProviderMediaRecord};
-type Outcome={id:string;message:string};
+type Step='waiting'|'uploading'|'scanning'|'submitting'|'done'|'failed';
+/** One chosen file on its way to Keystone. `media` is kept once stored, so Try again resumes from the step that failed instead of uploading again. */
+type Job={key:string;file:PickedProviderFile;title:string;context:ProviderUploadContext;step:Step;media?:ProviderMediaRecord;error?:string};
+type Outcome={message:string};
 
-const phaseLabel:Record<'uploading'|'scanning'|'submitting',string>={
-  uploading:'Uploading your file securely…',
-  scanning:'Keystone is checking the file…',
-  submitting:'Sending it to Keystone staff for review…',
+const stepLabel:Record<Step,string>={
+  waiting:'Waiting', uploading:'Uploading…', scanning:'Checking…', submitting:'Sending…', done:'Sent', failed:'Not sent',
 };
 
 class Stopped extends Error {}
@@ -40,24 +39,29 @@ export default function ProviderMediaSetup(){
   const [error,setError]=useState('');
   const [kind,setKind]=useState<ProviderUploadContext|null>(intent.context);
   const [documentType,setDocumentType]=useState<string|null>(intent.documentType);
-  const [file,setFile]=useState<PickedProviderFile|null>(null);
+  const [files,setFiles]=useState<PickedProviderFile[]>([]);
   const [title,setTitle]=useState('');
   const [description,setDescription]=useState('');
-  const [uploaded,setUploaded]=useState<Uploaded|null>(null);
-  const [phase,setPhase]=useState<Phase>('idle');
+  const [jobs,setJobs]=useState<Job[]>([]);
+  const [busy,setBusy]=useState(false);
   const [outcome,setOutcome]=useState<Outcome|null>(null);
+  const jobsRef=useRef<Job[]>([]);
   const busyRef=useRef(false);
   const controllerRef=useRef<AbortController|null>(null);
   const ownerRef=useRef(user?.id);
   ownerRef.current=user?.id;
-  const busy=phase==='uploading'||phase==='scanning'||phase==='submitting';
-  const locked=busy||Boolean(uploaded)||Boolean(outcome);
+  const portfolio=kind==='VENDOR_PORTFOLIO';
+  const started=jobs.length>0;
+  const locked=busy||started||Boolean(outcome);
+
+  const putJobs=(next:Job[])=>{jobsRef.current=next;setJobs(next);};
+  const patchJob=(key:string,changes:Partial<Job>)=>putJobs(jobsRef.current.map(job=>job.key===key?{...job,...changes}:job));
 
   useEffect(()=>{setKind(intent.context);setDocumentType(intent.documentType);},[intent.context,intent.documentType]);
 
   useEffect(()=>{
     const controller=new AbortController(),owner=user?.id;
-    setProfile(null);setUploaded(null);setOutcome(null);setFile(null);setPhase('idle');setLoading(true);setLoadError('');setError('');
+    setProfile(null);putJobs([]);setOutcome(null);setFiles([]);setBusy(false);setLoading(true);setLoadError('');setError('');
     if(!owner){setLoadError('Sign in as a Keystone partner first.');setLoading(false);return ()=>controller.abort();}
     void providerProfile.mine(controller.signal).then(next=>{
       if(ownerRef.current===owner&&!controller.signal.aborted)setProfile(next);
@@ -66,84 +70,114 @@ export default function ProviderMediaSetup(){
     return ()=>{controller.abort();controllerRef.current?.abort();};
   },[user?.id,reload]);
 
+  /** Portfolio: choose several photos at once (and add more with another pick). Verification: one document. */
   const pick=async()=>{
     if(locked)return;
     setError('');
     try{
-      const chosen=await DocumentPicker.getDocumentAsync({type:'*/*',copyToCacheDirectory:true,multiple:false});
+      const chosen=await DocumentPicker.getDocumentAsync({type:portfolio?'image/*':'*/*',copyToCacheDirectory:true,multiple:portfolio});
       if(chosen.canceled)return;
-      const asset=chosen.assets[0];
-      if(!asset?.uri||!asset.name)throw new Error('The selected file could not be opened.');
-      setFile({uri:asset.uri,name:asset.name,size:asset.size,mimeType:asset.mimeType});
+      const picked=chosen.assets.filter(asset=>asset?.uri&&asset.name).map(asset=>({uri:asset.uri,name:asset.name,size:asset.size,mimeType:asset.mimeType}));
+      if(!picked.length)throw new Error('The selected file could not be opened.');
+      if(!portfolio){setFiles([picked[0]!]);return;}
+      const merged=mergePicked(files,picked);
+      setFiles(merged.files);
+      if(merged.dropped)setError(`You can send up to ${MAX_PORTFOLIO_BATCH} photos at a time. ${merged.dropped} ${merged.dropped===1?'photo was':'photos were'} left out; send these first, then add the rest.`);
     }catch(cause){setError(cause instanceof Error?cause.message:'Unable to choose the file.');}
   };
 
-  /**
-   * Uploads the file (unless an earlier try already stored it), waits for the security scan, then creates the record that points at
-   * the new file: a verification document for staff review, or a portfolio item. A failure keeps the stored file, so Try again resumes
-   * from the step that failed instead of uploading again.
-   */
-  const send=async()=>{
-    if(!profile||!user?.id||busyRef.current||outcome)return;
-    const context=uploaded?.context??kind;
-    const problem=uploaded?null:sendProblem({context,documentType,title,file});
-    if(problem||!context){setError(problem??'Choose what you are uploading.');return;}
-    const owner=user.id,controller=new AbortController();
-    const stopIfCancelled=()=>{if(controller.signal.aborted)throw new Stopped();};
-    controllerRef.current=controller;busyRef.current=true;setError('');
-    let media=uploaded?.media,lastState=media?.state??'';
+  const removeFile=(index:number)=>{if(!locked)setFiles(previous=>previous.filter((_,i)=>i!==index));};
+
+  /** Upload (unless stored already), wait for the security scan, then create the record that points at the file. */
+  const runJob=async(job:Job,signal:AbortSignal,stopIfCancelled:()=>void)=>{
+    let media=job.media,lastState=media?.state??'';
     try{
       if(!media){
-        setPhase('uploading');
-        media=await uploadProviderMedia(profile.id,context,file!,controller.signal);
+        patchJob(job.key,{step:'uploading',error:undefined});
+        media=await uploadProviderMedia(profile!.id,job.context,job.file,signal);
         lastState=media.state;
-        if(ownerRef.current===owner)setUploaded({context,media});
+        patchJob(job.key,{media});
       }
       stopIfCancelled();
-      setPhase('scanning');
-      const id=media.id;
-      const ready=await waitUntilAvailable(id,{signal:controller.signal,onState:state=>{
-        lastState=state;
-        if(ownerRef.current===owner)setUploaded(prev=>prev&&prev.media.id===id?{...prev,media:{...prev.media,state}}:prev);
-      }});
+      patchJob(job.key,{step:'scanning',error:undefined});
+      const ready=await waitUntilAvailable(media.id,{signal,onState:state=>{lastState=state;}});
       stopIfCancelled();
-      setPhase('submitting');
-      const saved=context==='VERIFICATION_DOCUMENT'
-        ? await submitVerificationDocument(profile.id,ready.id,documentType!,description)
-        : await publishPortfolioSubmission(profile.id,ready.id,title,description);
-      if(ownerRef.current!==owner)return;
-      setOutcome({id:saved.id,message:context==='VERIFICATION_DOCUMENT'
-        ? `${documentTypeLabel(documentType)} sent. Keystone staff can now open this file for review. Your business is not verified until they approve it.`
-        : 'Portfolio item saved. It becomes public only after Keystone staff approve it.'});
-      setPhase('done');
+      patchJob(job.key,{step:'submitting'});
+      if(job.context==='VERIFICATION_DOCUMENT')await submitVerificationDocument(profile!.id,ready.id,documentType!,description);
+      else await publishPortfolioSubmission(profile!.id,ready.id,job.title,description);
+      patchJob(job.key,{step:'done',error:undefined});
     }catch(cause){
-      if(ownerRef.current!==owner)return;
-      setPhase('idle');
-      if(controller.signal.aborted||cause instanceof Stopped){
-        setError(media?'Stopped. Your file is stored; tap Try again to carry on.':'Upload stopped.');
-      }else if(cause instanceof ScanPendingError){
-        setError(cause.message);
-      }else if(fileProblem(lastState)&&lastState){
-        setUploaded(null);setFile(null);
-        setError(fileProblem(lastState)!);
-      }else{
-        setError(friendlyError(cause));
+      if(signal.aborted||cause instanceof Stopped){
+        patchJob(job.key,{step:'failed',error:media?'Stopped. The file is stored; Try again carries on.':'Upload stopped.'});
+        throw new Stopped();
       }
-    }finally{
-      if(ownerRef.current===owner)busyRef.current=false;
-      if(controllerRef.current===controller)controllerRef.current=null;
+      if(cause instanceof ScanPendingError)patchJob(job.key,{step:'failed',error:cause.message});
+      else if(fileProblem(lastState)&&lastState)patchJob(job.key,{step:'failed',media:undefined,error:fileProblem(lastState)!});
+      else patchJob(job.key,{step:'failed',error:friendlyError(cause)});
     }
   };
 
+  /** Sends every file that has not gone through yet, one after another. A failed file does not stop the others. */
+  const send=async()=>{
+    if(!profile||!user?.id||busyRef.current||outcome)return;
+    if(!jobsRef.current.length){
+      const problem=sendProblem({context:kind,documentType,title,file:files[0]??null});
+      if(problem||!kind){setError(problem??'Choose what you are uploading.');return;}
+      putJobs(files.map((file,index)=>({key:`${index}:${file.uri}`,file,context:kind,step:'waiting',
+        title:kind==='VENDOR_PORTFOLIO'?portfolioItemTitle(title,index,files.length):''})));
+    }
+    const owner=user.id,controller=new AbortController();
+    const stopIfCancelled=()=>{if(controller.signal.aborted)throw new Stopped();};
+    controllerRef.current=controller;busyRef.current=true;setBusy(true);setError('');
+    try{
+      for(const job of jobsRef.current.filter(job=>job.step!=='done')){
+        if(ownerRef.current!==owner)return;
+        stopIfCancelled();
+        await runJob(job,controller.signal,stopIfCancelled);
+      }
+    }catch(cause){
+      if(!(cause instanceof Stopped))setError(friendlyError(cause));
+    }finally{
+      if(ownerRef.current===owner){busyRef.current=false;setBusy(false);}
+      if(controllerRef.current===controller)controllerRef.current=null;
+    }
+    if(ownerRef.current!==owner)return;
+    finish(controller.signal.aborted);
+  };
+
+  /** Shows the result once nothing is left to send, or how many still need another try. */
+  const finish=(stopped:boolean)=>{
+    const all=jobsRef.current,sent=all.filter(job=>job.step==='done').length;
+    if(all.length&&sent===all.length){
+      const verification=all[0]!.context==='VERIFICATION_DOCUMENT';
+      setOutcome({message:verification
+        ? `${documentTypeLabel(documentType)} sent. Keystone staff can now open this file for review. Your business is not verified until they approve it.`
+        : sent===1?'Portfolio photo saved. It becomes public only after Keystone staff approve it.'
+        : `${sent} portfolio photos saved. They become public only after Keystone staff approve them.`});
+      return;
+    }
+    if(!stopped&&all.length>1)setError(`${sent} of ${all.length} sent. Tap Try again to resend the rest, or remove the ones that failed.`);
+    else if(!stopped&&all.length===1)setError(all[0]!.error??'The file was not sent. Tap Try again.');
+  };
+
+  const removeJob=(key:string)=>{
+    if(busyRef.current)return;
+    putJobs(jobsRef.current.filter(job=>job.key!==key));
+    setError('');
+    if(!jobsRef.current.length){setFiles([]);return;}
+    finish(true);
+  };
+
   const confirmSend=()=>{
-    if(uploaded){void send();return;}
-    const problem=sendProblem({context:kind,documentType,title,file});
+    if(started){void send();return;}
+    const problem=sendProblem({context:kind,documentType,title,file:files[0]??null});
     if(problem){setError(problem);return;}
+    const count=files.length;
     Alert.alert(
-      kind==='VERIFICATION_DOCUMENT'?`Send ${documentTypeLabel(documentType).toLowerCase()} for review?`:'Submit portfolio photo?',
+      kind==='VERIFICATION_DOCUMENT'?`Send ${documentTypeLabel(documentType).toLowerCase()} for review?`:count>1?`Submit ${count} portfolio photos?`:'Submit portfolio photo?',
       kind==='VERIFICATION_DOCUMENT'
         ? 'The file is stored privately. Only you and authorised Keystone staff can open it.'
-        : 'The photo stays hidden until Keystone staff approve it.',
+        : count>1?'The photos stay hidden until Keystone staff approve them.':'The photo stays hidden until Keystone staff approve it.',
       [{text:'Cancel',style:'cancel'},{text:'Send',onPress:()=>void send()}],
     );
   };
@@ -151,17 +185,22 @@ export default function ProviderMediaSetup(){
   const cancel=()=>controllerRef.current?.abort();
   const startAnother=()=>{
     if(busyRef.current)return;
-    setUploaded(null);setOutcome(null);setFile(null);setTitle('');setDescription('');setError('');setPhase('idle');
+    putJobs([]);setOutcome(null);setFiles([]);setTitle('');setDescription('');setError('');
     setKind(intent.context);setDocumentType(intent.documentType);
   };
 
   if(loading)return <Loading label="Loading your partner profile…"/>;
-  const sendTitle=uploaded?'Try again'
+  const remaining=jobs.filter(job=>job.step!=='done').length;
+  const current=jobs.find(job=>job.step==='uploading'||job.step==='scanning'||job.step==='submitting');
+  const sendTitle=started?`Try again${jobs.length>1?` (${remaining})`:''}`
     : kind==='VERIFICATION_DOCUMENT'?'Upload and send for review'
-    : kind==='VENDOR_PORTFOLIO'?'Upload and submit photo':'Upload';
+    : portfolio?(files.length>1?`Upload and submit ${files.length} photos`:'Upload and submit photo'):'Upload';
   const heading=intent.replacing?`Replace ${documentTypeLabel(intent.documentType).toLowerCase()}`
     : intent.context==='VERIFICATION_DOCUMENT'?'Verification documents'
     : intent.context==='VENDOR_PORTFOLIO'?'Portfolio':'Portfolio & verification';
+  const rows:{key:string;file:PickedProviderFile;job?:Job;index:number}[]=started
+    ? jobs.map((job,index)=>({key:job.key,file:job.file,job,index}))
+    : files.map((file,index)=>({key:`${index}:${file.uri}`,file,index}));
   return <SafeAreaView edges={['top']} style={{flex:1,backgroundColor:colors.background}}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:spacing.lg,gap:spacing.lg,paddingBottom:spacing.xxxl}}>
       <Button title="‹ Back" tone="outline" onPress={()=>router.back()} disabled={busy}/>
@@ -175,10 +214,11 @@ export default function ProviderMediaSetup(){
           <Text style={{fontSize:17,fontWeight:'800',color:colors.text}}>1. What are you uploading?</Text>
           {intent.context?null:<View style={{flexDirection:'row',gap:8,flexWrap:'wrap'}}>
             {(['VERIFICATION_DOCUMENT','VENDOR_PORTFOLIO'] as const).map(value=><Button key={value}
-              title={value==='VENDOR_PORTFOLIO'?'Portfolio photo':'Verification document'} tone={kind===value?'primary':'outline'}
-              disabled={locked} onPress={()=>{setKind(value);setFile(null);setError('');}}/>)}
+              title={value==='VENDOR_PORTFOLIO'?'Portfolio photos':'Verification document'} tone={kind===value?'primary':'outline'}
+              disabled={locked} onPress={()=>{setKind(value);setFiles([]);setError('');}}/>)}
           </View>}
-          {kind==='VENDOR_PORTFOLIO'?<Field label="Portfolio title" value={title} onChangeText={setTitle} maxLength={140} editable={!locked}/>:null}
+          {portfolio?<Field label="Portfolio title" value={title} onChangeText={setTitle} maxLength={140} editable={!locked}/>:null}
+          {portfolio&&files.length>1&&!locked?<Text style={{color:colors.secondary}}>Each photo is saved with this title and a number, for example “{portfolioItemTitle(title.trim()||'Wedding stage',1,files.length)}”.</Text>:null}
           {kind==='VERIFICATION_DOCUMENT'?(intent.replacing
             ? <Text style={{color:colors.secondary,lineHeight:21}}>Document type: {documentTypeLabel(documentType)}. The new file is sent for review in place of the earlier one.</Text>
             : <>
@@ -186,14 +226,30 @@ export default function ProviderMediaSetup(){
               {VERIFICATION_DOCUMENT_TYPES.map(value=><Button key={value} title={documentTypeLabel(value)}
                 tone={documentType===value?'primary':'outline'} disabled={locked} onPress={()=>{setDocumentType(value);setError('');}}/>)}
             </>):null}
-          {kind?<Field label={kind==='VENDOR_PORTFOLIO'?'Description (optional)':'Note for the reviewer (optional)'} value={description}
+          {kind?<Field label={portfolio?'Description (optional)':'Note for the reviewer (optional)'} value={description}
             onChangeText={setDescription} editable={!locked} multiline maxLength={500}/>:null}
         </Card>
         <Card>
-          <Text style={{fontSize:17,fontWeight:'800',color:colors.text}}>2. Choose the file</Text>
-          <Button title={file?'Choose a different file':'Choose a file'} onPress={()=>void pick()} tone="outline" disabled={locked||!kind}/>
-          {file?<Text style={{color:colors.secondary}}>{file.name} · {file.size?Math.round(file.size/1024)+' KB':'Size unknown'}</Text>
-            :<Text style={{color:colors.secondary}}>{kind==='VERIFICATION_DOCUMENT'?'A PDF or a clear photo of the document.':kind?'A photo of your work.':'Choose what you are uploading first.'}</Text>}
+          <Text style={{fontSize:17,fontWeight:'800',color:colors.text}}>{portfolio?'2. Choose the photos':'2. Choose the file'}</Text>
+          <Button onPress={()=>void pick()} tone="outline" disabled={locked||!kind||(portfolio&&files.length>=MAX_PORTFOLIO_BATCH)}
+            title={portfolio?(files.length?'Add more photos':'Choose photos'):files.length?'Choose a different file':'Choose a file'}/>
+          {rows.length?<View style={{gap:8}}>
+            {rows.map(({key,file,job,index})=><View key={key} style={{flexDirection:'row',alignItems:'center',gap:10}}>
+              <View style={{flex:1}}>
+                <Text numberOfLines={1} style={{color:colors.text}}>{file.name}</Text>
+                <Text style={{color:job?.step==='failed'?colors.danger:colors.secondary,fontSize:12}}>
+                  {job?.error??`${file.size?Math.round(file.size/1024)+' KB':'Size unknown'}${job?` · ${stepLabel[job.step]}`:''}`}
+                </Text>
+              </View>
+              {job&&(job.step==='uploading'||job.step==='scanning'||job.step==='submitting')?<ActivityIndicator color={colors.primary}/>:null}
+              {!locked||(job?.step==='failed'&&!busy)?<Pressable accessibilityRole="button" accessibilityLabel={`Remove ${file.name}`} hitSlop={10}
+                onPress={()=>job?removeJob(job.key):removeFile(index)}>
+                <Text style={{color:colors.danger,fontWeight:'800'}}>Remove</Text>
+              </Pressable>:null}
+            </View>)}
+          </View>
+            :<Text style={{color:colors.secondary}}>{kind==='VERIFICATION_DOCUMENT'?'A PDF or a clear photo of the document.'
+              :portfolio?`Photos of your work. Select several at once (up to ${MAX_PORTFOLIO_BATCH}); you need at least 6 in your portfolio.`:'Choose what you are uploading first.'}</Text>}
         </Card>
         <Card>
           <Text style={{fontSize:17,fontWeight:'800',color:colors.text}}>3. Send to Keystone</Text>
@@ -201,16 +257,18 @@ export default function ProviderMediaSetup(){
             <StatusBadge status="SUBMITTED"/>
             <Text style={{color:colors.text,lineHeight:21}}>{outcome.message}</Text>
             {intent.context?<Button title="Done" onPress={()=>router.back()}/>:null}
-            <Button title="Upload another file" tone="outline" onPress={startAnother}/>
+            <Button title={portfolio?'Add more photos':'Upload another file'} tone="outline" onPress={startAnother}/>
           </View>:<>
             {busy?<View accessibilityLiveRegion="polite" style={{flexDirection:'row',alignItems:'center',gap:10}}>
               <ActivityIndicator color={colors.primary}/>
-              <Text style={{color:colors.text,flex:1}}>{phaseLabel[phase as keyof typeof phaseLabel]}</Text>
+              <Text style={{color:colors.text,flex:1}}>
+                {jobs.length>1?`Sending ${jobs.filter(job=>job.step==='done').length+1} of ${jobs.length}… `:''}{current?stepLabel[current.step]:'Working…'}
+              </Text>
             </View>:null}
-            {uploaded&&!busy?<Text style={{color:colors.secondary}}>Your file is stored. Try again sends it without uploading it again.</Text>:null}
-            <Button title={busy?'Working…':sendTitle} onPress={confirmSend} disabled={busy||(!uploaded&&(!kind||!file))}/>
+            {started&&!busy?<Text style={{color:colors.secondary}}>Files already stored are not uploaded again.</Text>:null}
+            <Button title={busy?'Working…':sendTitle} onPress={confirmSend} disabled={busy||(!started&&(!kind||!files.length))}/>
             {busy?<Button title="Cancel" tone="outline" onPress={cancel}/>:null}
-            {uploaded&&!busy?<Button title="Start over with another file" tone="outline" onPress={startAnother}/>:null}
+            {started&&!busy?<Button title="Start over" tone="outline" onPress={startAnother}/>:null}
           </>}
         </Card>
       </>}
