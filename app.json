@@ -29,6 +29,14 @@
             "backgroundColor": "#0F1D1E"
           }
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Keystone Partner opens your photos only when you choose portfolio photos to upload.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
       ]
     ],
     "experiments": {
@@ -40,7 +48,10 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/keystone-provider-adaptive.png",
         "backgroundColor": "#147A7E"
-      }
+      },
+      "blockedPermissions": [
+        "android.permission.CAMERA"
+      ]
     },
     "extra": {
       "router": {

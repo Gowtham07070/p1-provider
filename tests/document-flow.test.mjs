@@ -73,6 +73,26 @@ test('picking more portfolio photos adds to the list, skips repeats and stops at
   assert.deepEqual(mergePicked(null, [null, { uri: '', name: 'x' }, { uri: 'file:///y', name: '' }]).files, []);
 });
 
+test('photo picker results become files to send, with name and type taken from the path when the picker leaves them out', async () => {
+  const { photoFiles, mergePicked } = await import('../services/document-flow.mjs');
+  const files = photoFiles([
+    { uri: 'file:///cache/ImagePicker/a.jpg', fileName: 'IMG_0001.jpg', fileSize: 2048, mimeType: 'image/jpeg', type: 'image' },
+    { uri: 'file:///cache/ImagePicker/b%20c.PNG', fileName: null, type: 'image' },
+    { uri: 'file:///cache/ImagePicker/d.heic' },
+    { uri: 'file:///cache/ImagePicker/clip.mp4', type: 'video' },
+    { uri: '' }, null,
+  ]);
+  assert.deepEqual(files, [
+    { uri: 'file:///cache/ImagePicker/a.jpg', name: 'IMG_0001.jpg', size: 2048, mimeType: 'image/jpeg' },
+    { uri: 'file:///cache/ImagePicker/b%20c.PNG', name: 'b c.PNG', size: null, mimeType: 'image/png' },
+    { uri: 'file:///cache/ImagePicker/d.heic', name: 'd.heic', size: null, mimeType: 'image/heic' },
+  ]);
+  assert.deepEqual(photoFiles(undefined), []);
+  // Six photos picked at once all make it into the list.
+  const six = photoFiles(Array.from({ length: 6 }, (_, i) => ({ uri: `file:///cache/ImagePicker/${i}.jpg`, fileSize: 1000 + i, type: 'image' })));
+  assert.equal(mergePicked([], six).files.length, 6);
+});
+
 test('photos sent together are numbered; a single photo keeps the title as typed, within 140 characters', async () => {
   const { portfolioItemTitle } = await import('../services/document-flow.mjs');
   assert.equal(portfolioItemTitle('  Wedding stage ', 0, 1), 'Wedding stage');

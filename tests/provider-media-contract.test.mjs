@@ -147,10 +147,11 @@ test('the upload screen sends the file and creates its record in one step, with 
   assert.match(page,/waitUntilAvailable\(/);
   assert.match(page,/submitVerificationDocument\(profile!\.id,ready\.id/);
   assert.match(page,/Files already stored are not uploaded again/);
-  // Portfolio photos can be chosen several at a time; a verification document stays a single file.
-  assert.match(page,/multiple:portfolio/);
-  assert.match(page,/type:portfolio\?'image\/\*':'\*\/\*'/);
-  assert.match(page,/copyToCacheDirectory:true/);
+  // Portfolio photos come from the photo picker, several at a time; a verification document stays a single file from the file picker.
+  assert.match(page,/ImagePicker\.launchImageLibraryAsync\(\{\s*mediaTypes:\['images'\],allowsMultipleSelection:true/);
+  assert.match(page,/selectionLimit:Math\.max\(1,MAX_PORTFOLIO_BATCH-files\.length\)/);
+  assert.match(page,/picked=photoFiles\(chosen\.assets\)/);
+  assert.match(page,/DocumentPicker\.getDocumentAsync\(\{type:'\*\/\*',copyToCacheDirectory:true,multiple:false\}\)/);
   assert.match(page,/busyRef\.current/);
   assert.match(verification,/Replace this document/);
   assert.match(verification,/purpose:'verification',documentType/);

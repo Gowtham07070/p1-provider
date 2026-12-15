@@ -1,4 +1,5 @@
 import * as DocumentPicker from 'expo-document-picker';
+import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
@@ -13,7 +14,7 @@ import {
   type PickedProviderFile, type ProviderMediaRecord, type ProviderUploadContext,
 } from '@/services/provider-media';
 import {
-  MAX_PORTFOLIO_BATCH, VERIFICATION_DOCUMENT_TYPES, documentTypeLabel, fileProblem, mergePicked, portfolioItemTitle, sendProblem, uploadIntent,
+  MAX_PORTFOLIO_BATCH, VERIFICATION_DOCUMENT_TYPES, documentTypeLabel, fileProblem, mergePicked, photoFiles, portfolioItemTitle, sendProblem, uploadIntent,
 } from '@/services/document-flow.mjs';
 
 type Step='waiting'|'uploading'|'scanning'|'submitting'|'done'|'failed';
@@ -70,14 +71,27 @@ export default function ProviderMediaSetup(){
     return ()=>{controller.abort();controllerRef.current?.abort();};
   },[user?.id,reload]);
 
-  /** Portfolio: choose several photos at once (and add more with another pick). Verification: one document. */
+  /**
+   * Portfolio: the photo picker, where every photo has a checkbox, so several are chosen at once (and more added with another pick).
+   * Verification: one document from the file picker, since it may be a PDF.
+   */
   const pick=async()=>{
     if(locked)return;
     setError('');
     try{
-      const chosen=await DocumentPicker.getDocumentAsync({type:portfolio?'image/*':'*/*',copyToCacheDirectory:true,multiple:portfolio});
-      if(chosen.canceled)return;
-      const picked=chosen.assets.filter(asset=>asset?.uri&&asset.name).map(asset=>({uri:asset.uri,name:asset.name,size:asset.size,mimeType:asset.mimeType}));
+      let picked:PickedProviderFile[];
+      if(portfolio){
+        const chosen=await ImagePicker.launchImageLibraryAsync({
+          mediaTypes:['images'],allowsMultipleSelection:true,selectionLimit:Math.max(1,MAX_PORTFOLIO_BATCH-files.length),
+          orderedSelection:true,quality:1,exif:false,
+        });
+        if(chosen.canceled)return;
+        picked=photoFiles(chosen.assets);
+      }else{
+        const chosen=await DocumentPicker.getDocumentAsync({type:'*/*',copyToCacheDirectory:true,multiple:false});
+        if(chosen.canceled)return;
+        picked=chosen.assets.filter(asset=>asset?.uri&&asset.name).map(asset=>({uri:asset.uri,name:asset.name,size:asset.size,mimeType:asset.mimeType}));
+      }
       if(!picked.length)throw new Error('The selected file could not be opened.');
       if(!portfolio){setFiles([picked[0]!]);return;}
       const merged=mergePicked(files,picked);

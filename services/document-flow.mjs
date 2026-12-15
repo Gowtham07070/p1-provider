@@ -75,6 +75,26 @@ export function sendProblem({ context, documentType, title, file }) {
 /** The most portfolio photos chosen and sent in one go. Each is uploaded, scanned and submitted in turn. */
 export const MAX_PORTFOLIO_BATCH = 10;
 
+const PHOTO_TYPES = Object.freeze({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif' });
+
+/**
+ * Turns the photo picker's results into files to send. The picker does not always give a file name or type (Android often leaves
+ * them out), so they are taken from the file's own path when missing. Videos and entries without a path are skipped.
+ */
+export function photoFiles(assets) {
+  const out = [];
+  for (const asset of Array.isArray(assets) ? assets : []) {
+    if (!asset || typeof asset.uri !== 'string' || !asset.uri) continue;
+    if (asset.type && asset.type !== 'image') continue;
+    const fromPath = decodeURIComponent(asset.uri.split(/[?#]/)[0].split('/').pop() || '');
+    const name = (typeof asset.fileName === 'string' && asset.fileName.trim()) || fromPath || 'photo.jpg';
+    const extension = (name.includes('.') ? name.split('.').pop() : fromPath.split('.').pop() || '').toLowerCase();
+    const mimeType = (typeof asset.mimeType === 'string' && asset.mimeType) || PHOTO_TYPES[extension] || null;
+    out.push({ uri: asset.uri, name, size: Number.isSafeInteger(asset.fileSize) ? asset.fileSize : null, mimeType });
+  }
+  return out;
+}
+
 /**
  * Adds newly picked files to those already chosen: a file picked twice (same name and size) is kept once, and the list stops at `max`.
  * Returns the merged list and how many picked files were left out because the list was full.
