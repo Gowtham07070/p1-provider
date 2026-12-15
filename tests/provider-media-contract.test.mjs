@@ -31,7 +31,7 @@ async function harness(options={}) {
     VERIFICATION_DOCUMENT:{'application/pdf':{maxBytes:4000}},
   }};
   class MockFile {
-    constructor(uri){this.uri=uri;this.size=options.actualSize??100;this.exists=true;}
+    constructor(uri){this.uri=uri;this.size=options.actualSize??100;this.exists=options.exists??true;}
   }
   const module={exports:{}};
   vm.runInNewContext(js,{module,exports:module.exports,require:name=>{
@@ -67,17 +67,31 @@ test('provider portfolio upload validates, transfers authenticated bytes, then c
   assert.equal(calls[0].body.contextId,'provider-1');
 });
 
-test('provider rejects wrong MIME or changed file before allocating a media record',async()=>{
+test('provider rejects wrong MIME, a missing file, or an oversized file before allocating a media record',async()=>{
   const h=await harness();
   await assert.rejects(h.media.uploadProviderMedia('provider-1','VERIFICATION_DOCUMENT',{
     uri:'file:///test.jpg',name:'photo.jpg',size:100,mimeType:'image/jpeg',
   }),/Unsupported file/);
   assert.equal(h.calls.length,0);
-  const altered=await harness({actualSize:101});
-  await assert.rejects(altered.media.uploadProviderMedia('provider-1','VENDOR_PORTFOLIO',{
+  const gone=await harness({exists:false});
+  await assert.rejects(gone.media.uploadProviderMedia('provider-1','VENDOR_PORTFOLIO',{
     uri:'file:///test.jpg',name:'photo.jpg',size:100,mimeType:'image/jpeg',
-  }),/size has changed/);
-  assert.equal(altered.calls.length,0);
+  }),/no longer available/);
+  assert.equal(gone.calls.length,0);
+  // The picker said 100 bytes, but the file on disk is over the limit: the real size is what is checked.
+  const oversized=await harness({actualSize:5000});
+  await assert.rejects(oversized.media.uploadProviderMedia('provider-1','VENDOR_PORTFOLIO',{
+    uri:'file:///test.jpg',name:'photo.jpg',size:100,mimeType:'image/jpeg',
+  }),/Unsupported file/);
+  assert.equal(oversized.calls.length,0);
+});
+
+test('provider declares the size of the file on disk, not the size the picker reported',async()=>{
+  const h=await harness({actualSize:2048});
+  await h.media.uploadProviderMedia('provider-1','VENDOR_PORTFOLIO',{
+    uri:'file:///test.jpg',name:'photo.jpg',size:1900,mimeType:'image/jpeg',
+  });
+  assert.equal(h.calls[0].body.sizeBytes,2048);
 });
 
 test('attachments are refused before AVAILABLE and submitted only to private provider endpoints',async()=>{

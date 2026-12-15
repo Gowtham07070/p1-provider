@@ -16,18 +16,21 @@ const storedStates=new Set(['AVAILABLE','QUARANTINED','SCANNING']);
 export async function uploadProviderMedia(
   providerId:string, context:ProviderUploadContext,file:PickedProviderFile,signal?:AbortSignal,
 ):Promise<ProviderMediaRecord>{
-  const policy=await getMediaUploadPolicy();
-  const permitted=validatePickedMediaFile(policy,context,file);
-  if(!permitted.ok)throw new Error(permitted.message);
   if(!file.uri || !file.name.trim() || file.name.length>255)throw new Error('Choose a file with a valid name.');
-  if(!Number.isSafeInteger(file.size) || (file.size??0)<12)throw new Error('This file is empty or too small.');
   if(signal?.aborted)throw new Error('Upload cancelled.');
+  // The size a picker reports comes from Android's content provider and is often wrong (cloud photos, HEIC converted to JPEG, some
+  // PDFs). What gets sent is the app's own cached copy, so its size on disk is the one that counts; Keystone checks the bytes it
+  // receives against it.
   const nativeFile=new File(file.uri);
-  if(!nativeFile.exists || nativeFile.size!==file.size)
-    throw new Error('The chosen file is no longer available or its size has changed. Please select it again.');
+  if(!nativeFile.exists)throw new Error('The chosen file is no longer available. Please select it again.');
+  const size=nativeFile.size;
+  if(!Number.isSafeInteger(size) || size<12)throw new Error('This file is empty or too small.');
+  const policy=await getMediaUploadPolicy();
+  const permitted=validatePickedMediaFile(policy,context,{...file,size});
+  if(!permitted.ok)throw new Error(permitted.message);
   const {data:initiated}=await api.post<MediaStart>('/media/uploads',{
     context,contextId:providerId,fileName:file.name.trim(),
-    contentType:file.mimeType!.toLowerCase(),sizeBytes:file.size,
+    contentType:file.mimeType!.toLowerCase(),sizeBytes:size,
   },{signal});
   if(!initiated?.id || initiated.state!=='UPLOADING')throw new Error('Keystone could not initialize this upload.');
   if(signal?.aborted)throw new Error('Upload cancelled.');
