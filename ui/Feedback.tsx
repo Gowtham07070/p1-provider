@@ -1,6 +1,8 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Animated, Easing, StyleSheet, Text, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Button } from './Button';
+import { reduceMotion } from './motion';
 import { Icon, type IconName } from './Icon';
 import type { Tone } from './List';
 import { radius, type } from './tokens';
@@ -73,18 +75,68 @@ function Spinner({ color }: { color: string }) {
 }
 
 /** Shimmering placeholder that keeps the final layout so content updates in place. */
+/**
+ * One shared clock for every skeleton block, so the shimmer sweeps across a whole skeleton screen as one, the way the design's
+ * placeholders do. It runs only while at least one block is mounted.
+ */
+const shimmer = new Animated.Value(0);
+let shimmerUsers = 0;
+let shimmerLoop: Animated.CompositeAnimation | null = null;
+function useShimmer(enabled: boolean) {
+  useEffect(() => {
+    if (!enabled) return;
+    shimmerUsers += 1;
+    if (!shimmerLoop) {
+      shimmer.setValue(0);
+      shimmerLoop = Animated.loop(Animated.timing(shimmer, { toValue: 1, duration: 1300, easing: Easing.inOut(Easing.ease), useNativeDriver: true }));
+      shimmerLoop.start();
+    }
+    return () => {
+      shimmerUsers -= 1;
+      if (shimmerUsers === 0 && shimmerLoop) { shimmerLoop.stop(); shimmerLoop = null; }
+    };
+  }, [enabled]);
+}
+
+/**
+ * A placeholder block shaped like the content that is loading, with a soft highlight sweeping across it. With Reduce motion on it is a
+ * still block. Hidden from screen readers: the screen around it announces what is loading.
+ */
 export function Skeleton({ width = '100%', height = 14, radius: r = 8, style }: { width?: DimensionValue; height?: number; radius?: number; style?: StyleProp<ViewStyle> }) {
   const t = useTokens();
-  const pulse = useRef(new Animated.Value(0.55)).current;
-  useEffect(() => {
-    const loop = Animated.loop(Animated.sequence([
-      Animated.timing(pulse, { toValue: 1, duration: 700, useNativeDriver: true }),
-      Animated.timing(pulse, { toValue: 0.55, duration: 700, useNativeDriver: true }),
-    ]));
-    loop.start();
-    return () => loop.stop();
-  }, [pulse]);
-  return <Animated.View accessibilityElementsHidden style={[{ width, height, borderRadius: r, backgroundColor: t.sunken, opacity: pulse }, style]} />;
+  const still = reduceMotion();
+  useShimmer(!still);
+  const [w, setW] = useState(0);
+  const band = Math.max(60, Math.min(160, w * 0.6));
+  const highlight = t.isDark ? 'rgba(255,255,255,0.07)' : 'rgba(255,255,255,0.65)';
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" onLayout={e => setW(e.nativeEvent.layout.width)}
+      style={[{ width, height, borderRadius: r, backgroundColor: t.sunken, overflow: 'hidden' }, style]}>
+      {!still && w > 0 ? (
+        <Animated.View style={[StyleSheet.absoluteFill, { width: band, transform: [{ translateX: shimmer.interpolate({ inputRange: [0, 1], outputRange: [-band, w] }) }] }]}>
+          <LinearGradient colors={['transparent', highlight, 'transparent']} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={{ flex: 1 }} />
+        </Animated.View>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * A slim bar with a segment moving along it, for work with no known length (an upload, a security check). Used instead of a spinner.
+ */
+export function ProgressBar({ label }: { label?: string }) {
+  const t = useTokens();
+  const still = reduceMotion();
+  useShimmer(!still);
+  const [w, setW] = useState(0);
+  const segment = Math.max(40, w * 0.35);
+  return (
+    <View accessibilityRole="progressbar" accessibilityLabel={label} onLayout={e => setW(e.nativeEvent.layout.width)}
+      style={{ height: 4, borderRadius: 2, backgroundColor: t.sunken, overflow: 'hidden', alignSelf: 'stretch' }}>
+      <Animated.View style={{ position: 'absolute', top: 0, bottom: 0, width: still ? '40%' : segment, borderRadius: 2, backgroundColor: t.link,
+        transform: still || !w ? [] : [{ translateX: shimmer.interpolate({ inputRange: [0, 1], outputRange: [-segment, w] }) }] }} />
+    </View>
+  );
 }
 
 export function OfflineStrip({ message = "You're offline. Showing what's saved on this phone." }: { message?: string }) {

@@ -1,18 +1,38 @@
 import type { ProviderSelf } from './provider-profile';
+import type { OwnMediaItem } from './provider-portfolio';
 import type { VerificationDocument } from './provider-verification';
 
+/** The fewest portfolio photos a partner adds during setup. */
+export const MIN_PORTFOLIO_PHOTOS = 6;
+
+export type PortfolioProgress = { added: number; waiting: number; rejected: number; done: boolean };
+
 /**
- * How many of the five setup steps the backend can show as finished:
- * business name, map location, service areas, approved documents, and a live public profile.
+ * How far the partner is with portfolio photos. A photo counts once it is in the portfolio (uploaded, checked and added), whether or
+ * not staff have approved it yet: adding the photos is the partner's part, approving them is Keystone's. Rejected photos do not count.
+ * Null when the photos could not be read.
+ */
+export function portfolioProgress(items: readonly OwnMediaItem[] | null | undefined): PortfolioProgress | null {
+  if (!Array.isArray(items)) return null;
+  const inPortfolio = items.filter(item => item && item.context === 'VENDOR_PORTFOLIO' && item.state === 'AVAILABLE' && item.attached);
+  const rejected = inPortfolio.filter(item => item.moderation?.status === 'REJECTED').length;
+  const added = inPortfolio.length - rejected;
+  const waiting = inPortfolio.filter(item => item.moderation?.status === 'PENDING').length;
+  return { added, waiting, rejected, done: added >= MIN_PORTFOLIO_PHOTOS };
+}
+
+/**
+ * How many of the five setup steps are finished, the same five the setup checklist shows:
+ * business name, map location, service areas, portfolio photos, and approved documents.
  * Unknown parts count as not finished, never as done.
  */
-export function setupProgress(profile: ProviderSelf | null, records: VerificationDocument[] | null, published: boolean | null) {
+export function setupProgress(profile: ProviderSelf | null, records: VerificationDocument[] | null, portfolio: PortfolioProgress | null) {
   const steps = [
     !!profile?.businessName?.trim(),
     !!profile && Number.isFinite(profile.latitude) && Number.isFinite(profile.longitude),
     !!profile?.areas?.length,
+    portfolio?.done === true,
     !!records?.length && records.every(r => /APPROVED|VERIFIED/i.test(r.status)),
-    published === true,
   ];
   return { done: steps.filter(Boolean).length, total: steps.length };
 }

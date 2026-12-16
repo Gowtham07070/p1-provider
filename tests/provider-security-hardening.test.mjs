@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { resolveApiBaseUrl } from '../services/api-url.ts';
+
+const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+
+test('release builds refuse a plain-http API address; development builds may use one', () => {
+  assert.throws(() => resolveApiBaseUrl('http://10.0.0.5:3001/api/v1'), /HTTPS outside development/);
+  assert.equal(resolveApiBaseUrl('http://10.0.0.5:3001/api/v1', { allowHttp: true }), 'http://10.0.0.5:3001/api/v1');
+  assert.equal(resolveApiBaseUrl('https://keystone-sg.onrender.com'), 'https://keystone-sg.onrender.com/api/v1');
+});
+
+test('only session-creating requests skip the token refresh, so /auth/me and /auth/logout renew and retry', async () => {
+  const api = await read('services/api.ts');
+  const list = /const NO_REFRESH = \[([^\]]*)\]/.exec(api)?.[1] ?? '';
+  for (const path of ['/auth/login', '/auth/register', '/auth/refresh']) assert.ok(list.includes(`'${path}'`), `${path} must skip refresh`);
+  for (const path of ['/auth/me', '/auth/logout', "'/auth/'"]) assert.ok(!list.includes(path), `${path} must refresh`);
+  assert.doesNotMatch(api, /url\?\.includes\('\/auth\/'\)/);
+  assert.match(api, /allowHttp: typeof __DEV__ !== 'undefined' && __DEV__/);
+});
+
+test('a refresh that started before sign-out or an account switch cannot write its tokens', async () => {
+  const api = await read('services/api.ts');
+  assert.match(api, /export async function clearTokens\(\) \{\n  sessionGeneration \+= 1;/);
+  assert.match(api, /const generation = sessionGeneration;/);
+  assert.match(api, /if \(generation !== sessionGeneration\) return null;[\s\S]*await saveTokens\(data\.accessToken, data\.refreshToken\)/);
+});
+
+test('picked document copies are removed after upload and when the session ends', async () => {
+  const [auth, media] = await Promise.all([read('providers/AuthProvider.tsx'), read('services/provider-media.ts')]);
+  assert.match(auth, /onSessionExpired\(\(\) => \{[^}]*clearPickedFiles\(\)/);
+  assert.match(auth, /signOut: async \(\) => \{[\s\S]*finally \{[^}]*clearPickedFiles\(\)/);
+  assert.match(media, /discardPickedFile\(file\.uri\);\n  return received;/);
+});
+
+test('the shipped manifest forbids cleartext and drops permissions the app does not use', async () => {
+  const manifest = await read('android/app/src/main/AndroidManifest.xml');
+  assert.match(manifest, /<application [^>]*android:usesCleartextTraffic="false"/);
+  for (const perm of ['SYSTEM_ALERT_WINDOW', 'USE_BIOMETRIC', 'USE_FINGERPRINT', 'CAMERA'])
+    assert.match(manifest, new RegExp(`android\\.permission\\.${perm}" tools:node="remove"`));
+  const debug = await read('android/app/src/debug/AndroidManifest.xml');
+  assert.match(debug, /usesCleartextTraffic="true"[^>]*tools:replace="android:usesCleartextTraffic"/);
+});
+
+test('release builds are never signed with the public debug key outside EAS', async () => {
+  const gradle = await read('android/app/build.gradle');
+  assert.match(gradle, /KEYSTONE_RELEASE_STORE_FILE/);
+  assert.match(gradle, /release \{[\s\S]*?if \(signingConfigs\.findByName\('release'\) != null\) \{\n\s*signingConfig signingConfigs\.release[\s\S]*?System\.getenv\('EAS_BUILD'\) == 'true'[\s\S]*?signingConfig null/);
+  assert.match(gradle, /throw new GradleException\('Release builds need a real signing key/);
+});
+
+test('ids placed in request paths are encoded', async () => {
+  const client = await read('services/client.ts');
+  assert.doesNotMatch(client, /\/\$\{(id|inquiryId)\}/);
+});

@@ -6,4 +6,4 @@ import { useAuth } from '@/providers/AuthProvider';
 export const unstable_settings = { initialRouteName: 'welcome' };
 
 // The root Stack.Protected guard moves a signed-in partner out of this group; a Redirect here as well raced it.
-export default function AuthLayout(){const {ready}=useAuth();if(!ready)return <Loading label="Checking your session…"/>;return <Stack screenOptions={{headerShown:false}}><Stack.Screen name="welcome"/><Stack.Screen name="login" options={{animation:'none'}}/><Stack.Screen name="register" options={{animation:'none'}}/></Stack>}
+export default function AuthLayout(){const {ready}=useAuth();if(!ready)return <Loading variant="blank" label="Checking your session…"/>;return <Stack screenOptions={{headerShown:false}}><Stack.Screen name="welcome"/><Stack.Screen name="login" options={{animation:'none'}}/><Stack.Screen name="register" options={{animation:'none'}}/></Stack>}

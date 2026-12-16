@@ -1,9 +1,11 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SkeletonScreen, type SkeletonVariant } from '@/ui';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { radius, spacing, typography, useTheme } from '@/constants/theme';
 
-export function Loading({ label = 'Loading…' }: { label?: string }) { const {colors}=useTheme(); return <View style={[s.center,{backgroundColor:colors.background}]} accessibilityRole="progressbar"><ActivityIndicator color={colors.gold} size="large"/><Text style={{color:colors.secondary}}>{label}</Text></View> }
+/** A loading screen drawn as a skeleton of what is coming (see ui/SkeletonScreen); never a spinner. */
+export function Loading({ label = 'Loading…', variant = 'list' }: { label?: string; variant?: SkeletonVariant }) { return <SkeletonScreen variant={variant} label={label}/> }
 export function Empty({title,detail}:{title:string;detail:string}){const {colors}=useTheme();return <View style={[s.state,{backgroundColor:colors.surface,borderColor:colors.border}]}><Ionicons name="file-tray-outline" size={25} color={colors.secondary}/><Text style={[s.stateTitle,{color:colors.text}]}>{title}</Text><Text style={[s.stateText,{color:colors.secondary}]}>{detail}</Text></View>}
 export function ErrorState({message,onRetry}:{message:string;onRetry:()=>void}){const {colors}=useTheme();return <View style={[s.center,{backgroundColor:colors.background}]}><Ionicons accessibilityElementsHidden importantForAccessibility="no-hide-descendants" name="alert-circle-outline" size={30} color={colors.danger}/><Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={[s.stateTitle,{color:colors.text}]}>Could not load this information</Text><Text style={[s.stateText,{color:colors.secondary}]}>{message}</Text><Button title="Try again" onPress={onRetry}/></View>}
 export function Button({title,onPress,disabled=false,tone='primary'}:{title:string;onPress:()=>void;disabled?:boolean;tone?:'primary'|'gold'|'outline'|'danger'}){const {colors}=useTheme();const bg=tone==='gold'?colors.gold:tone==='outline'||tone==='danger'?colors.surface:colors.primary;const color=tone==='primary'?colors.onPrimary:tone==='danger'?colors.danger:colors.text;return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={({pressed})=>[s.button,{backgroundColor:bg,borderColor:tone==='danger'?colors.danger:tone==='outline'?colors.border:bg,opacity:disabled?.45:pressed?.82:1}]}><Text style={[s.buttonText,{color}]}>{title}</Text></Pressable>}

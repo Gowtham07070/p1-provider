@@ -1,0 +1,4 @@
+<resources>
+  <!-- The app's dark background (ui/tokens.ts foundation, dark). -->
+  <color name="splashscreen_background">#0F1D1E</color>
+</resources>

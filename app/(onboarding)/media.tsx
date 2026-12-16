@@ -2,9 +2,10 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, Field, Loading, ScreenHeader, StatusBadge } from '@/components/common/UI';
+import { ProgressBar } from '@/ui';
 import { spacing, useTheme } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
 import { friendlyError } from '@/services/api';
@@ -203,7 +204,7 @@ export default function ProviderMediaSetup(){
     setKind(intent.context);setDocumentType(intent.documentType);
   };
 
-  if(loading)return <Loading label="Loading your partner profile…"/>;
+  if(loading)return <Loading variant="form" label="Loading your partner profile…"/>;
   const remaining=jobs.filter(job=>job.step!=='done').length;
   const current=jobs.find(job=>job.step==='uploading'||job.step==='scanning'||job.step==='submitting');
   const sendTitle=started?`Try again${jobs.length>1?` (${remaining})`:''}`
@@ -254,8 +255,8 @@ export default function ProviderMediaSetup(){
                 <Text style={{color:job?.step==='failed'?colors.danger:colors.secondary,fontSize:12}}>
                   {job?.error??`${file.size?Math.round(file.size/1024)+' KB':'Size unknown'}${job?` · ${stepLabel[job.step]}`:''}`}
                 </Text>
+                {job&&(job.step==='uploading'||job.step==='scanning'||job.step==='submitting')?<View style={{marginTop:6}}><ProgressBar label={`${file.name}: ${stepLabel[job.step]}`}/></View>:null}
               </View>
-              {job&&(job.step==='uploading'||job.step==='scanning'||job.step==='submitting')?<ActivityIndicator color={colors.primary}/>:null}
               {!locked||(job?.step==='failed'&&!busy)?<Pressable accessibilityRole="button" accessibilityLabel={`Remove ${file.name}`} hitSlop={10}
                 onPress={()=>job?removeJob(job.key):removeFile(index)}>
                 <Text style={{color:colors.danger,fontWeight:'800'}}>Remove</Text>
@@ -273,11 +274,11 @@ export default function ProviderMediaSetup(){
             {intent.context?<Button title="Done" onPress={()=>router.back()}/>:null}
             <Button title={portfolio?'Add more photos':'Upload another file'} tone="outline" onPress={startAnother}/>
           </View>:<>
-            {busy?<View accessibilityLiveRegion="polite" style={{flexDirection:'row',alignItems:'center',gap:10}}>
-              <ActivityIndicator color={colors.primary}/>
-              <Text style={{color:colors.text,flex:1}}>
+            {busy?<View accessibilityLiveRegion="polite" style={{gap:8}}>
+              <Text style={{color:colors.text}}>
                 {jobs.length>1?`Sending ${jobs.filter(job=>job.step==='done').length+1} of ${jobs.length}… `:''}{current?stepLabel[current.step]:'Working…'}
               </Text>
+              <ProgressBar/>
             </View>:null}
             {started&&!busy?<Text style={{color:colors.secondary}}>Files already stored are not uploaded again.</Text>:null}
             <Button title={busy?'Working…':sendTitle} onPress={confirmSend} disabled={busy||(!started&&(!kind||!files.length))}/>

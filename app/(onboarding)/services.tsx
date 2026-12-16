@@ -192,7 +192,7 @@ export default function ProviderServices() {
     })()},
   ]);
 
-  if(loading)return <Loading label="Loading business services…"/>;
+  if(loading)return <Loading variant="form" label="Loading business services…"/>;
   return <SafeAreaView edges={['top']} style={[s.safe,{backgroundColor:colors.background}]}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
       <Button title="‹ Back to profile" tone="outline" onPress={leave} disabled={busy}/>

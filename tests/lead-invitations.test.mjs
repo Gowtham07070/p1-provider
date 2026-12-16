@@ -50,7 +50,7 @@ test('provider screens expose a protected lead flow, confirm state changes and b
   ]);
   assert.match(layout,/<Stack\.Protected guard=\{!!user\}>[\s\S]*PRIVATE_ROUTES\.map/);
   assert.match(layout,/'leads\/index','leads\/\[id\]'/);
-  assert.match(enquiries,/View lead invitations/);
+  assert.match(enquiries,/title="Lead invitations"[^\n]*router\.push\('\/leads'/);
   assert.match(list,/leads\.list\(/);
   assert.match(detail,/leads\.get\(/);
   assert.match(detail,/Alert\.alert\(/);

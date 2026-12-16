@@ -158,7 +158,7 @@ export default function ConversationDetails(){
     }catch(cause){setSendError(friendlyError(cause))}
     finally{sendLock.current=false;setSending(false)}
   };
-  if(loading&&!conversation)return <Loading label="Loading conversation…"/>;
+  if(loading&&!conversation)return <Loading variant="chat" label="Loading conversation…"/>;
   if(error&&!conversation)return <ErrorState message={error} onRetry={refresh}/>;
   const rows=[...items].reverse();
   return <SafeAreaView edges={['top']} style={[styles.safe,{backgroundColor:colors.background}]}>

@@ -107,15 +107,31 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        // A real release key, given outside the repository (~/.gradle/gradle.properties or environment variables). The debug keystore
+        // above is public: anything signed with it could be replaced by a lookalike app signed with the same key.
+        if (findProperty('KEYSTONE_RELEASE_STORE_FILE') ?: System.getenv('KEYSTONE_RELEASE_STORE_FILE')) {
+            release {
+                storeFile file(findProperty('KEYSTONE_RELEASE_STORE_FILE') ?: System.getenv('KEYSTONE_RELEASE_STORE_FILE'))
+                storePassword findProperty('KEYSTONE_RELEASE_STORE_PASSWORD') ?: System.getenv('KEYSTONE_RELEASE_STORE_PASSWORD')
+                keyAlias findProperty('KEYSTONE_RELEASE_KEY_ALIAS') ?: System.getenv('KEYSTONE_RELEASE_KEY_ALIAS')
+                keyPassword findProperty('KEYSTONE_RELEASE_KEY_PASSWORD') ?: System.getenv('KEYSTONE_RELEASE_KEY_PASSWORD')
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // EAS builds (EAS_BUILD=true) sign with the credentials stored on EAS and replace this setting. Anywhere else a release
+            // needs the KEYSTONE_RELEASE_* key above; without it the build stops instead of signing with the public debug key.
+            if (signingConfigs.findByName('release') != null) {
+                signingConfig signingConfigs.release
+            } else if (System.getenv('EAS_BUILD') == 'true') {
+                signingConfig signingConfigs.debug
+            } else {
+                signingConfig null
+            }
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds
@@ -152,6 +168,14 @@ android {
         options.each {
             android.packagingOptions[prop] += it
         }
+    }
+}
+
+gradle.taskGraph.whenReady { graph ->
+    def releaseTask = graph.allTasks.any { it.project == project && it.name ==~ /(assemble|bundle|package)Release/ }
+    if (releaseTask && System.getenv('EAS_BUILD') != 'true' && android.signingConfigs.findByName('release') == null) {
+        throw new GradleException('Release builds need a real signing key: set KEYSTONE_RELEASE_STORE_FILE, KEYSTONE_RELEASE_STORE_PASSWORD, ' +
+            'KEYSTONE_RELEASE_KEY_ALIAS and KEYSTONE_RELEASE_KEY_PASSWORD (in ~/.gradle/gradle.properties or the environment), or build with EAS.')
     }
 }
 

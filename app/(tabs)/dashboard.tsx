@@ -6,12 +6,14 @@ import { friendlyError } from '@/services/api';
 import { inquiries, leads } from '@/services/client';
 import { eventApi, type EventTask, type ProviderAssignment, type ProviderEvent } from '@/services/events';
 import { eventCache } from '@/services/event-cache';
+import { NotificationBell } from '@/components/NotificationBell';
 import { providerProfile } from '@/services/provider-profile';
 import { providerVerification } from '@/services/provider-verification';
-import { setupProgress } from '@/services/setup-progress';
+import { providerPortfolio } from '@/services/provider-portfolio';
+import { portfolioProgress, setupProgress } from '@/services/setup-progress';
 import type { Inquiry, LeadInvitation } from '@/services/types';
 import {
-  Banner, Button, Cell, Group, Icon, Screen, SectionHeading, Skeleton, Tag, Ticket,
+  Banner, Button, Cell, Group, Icon, Loadable, Screen, SectionHeading, Skeleton, Tag, Ticket,
   dateParts, daysUntil, greeting, shortDate, useTokens,
 } from '@/ui';
 
@@ -60,11 +62,12 @@ export default function Dashboard() {
     void providerProfile.mine(controller.signal)
       .then(async mine => {
         setBusiness({ name: mine.businessName, live: null });
-        const [live, records] = await Promise.all([
+        const [live, records, photos] = await Promise.all([
           providerVerification.published(mine.id, controller.signal).catch(() => null),
           providerVerification.records(mine.id, controller.signal).catch(() => null),
+          providerPortfolio.photos(controller.signal).catch(() => null),
         ]);
-        if (!controller.signal.aborted) setBusiness({ name: mine.businessName, live, progress: records ? setupProgress(mine, records, live) : undefined });
+        if (!controller.signal.aborted) setBusiness({ name: mine.businessName, live, progress: records ? setupProgress(mine, records, portfolioProgress(photos)) : undefined });
       })
       .catch(() => undefined);
     return () => controller.abort();
@@ -90,7 +93,8 @@ export default function Dashboard() {
   return (
     <Screen
       tabs
-      header={{ kind: 'brand', title: 'Keystone Partner', sub: business?.name }}
+      header={{ kind: 'brand', title: 'Keystone Partner', sub: business?.name, right: <NotificationBell />,
+        onPress: () => router.push('/(tabs)/profile'), pressLabel: business?.name ? `${business.name}, open your profile` : 'Open your profile' }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={retry} tintColor={t.link} colors={[t.link]} />}
     >
       <Text accessibilityRole="header" style={[styles.hello, { color: t.ink }]}>{firstName ? `${greeting()}, ${firstName}` : greeting()}</Text>
@@ -119,11 +123,11 @@ export default function Dashboard() {
 
       {error && !data ? (
         <Banner tone="bad" icon="alert" title="Today didn’t load" action={<Button label="Try again" size="sm" variant="secondary" onPress={retry} />}>{error}</Banner>
-      ) : !view ? (
+      ) : <Loadable loading={!view} skeleton={
         <View accessibilityLabel="Loading your business overview" style={{ gap: 12 }}>
           <Skeleton height={20} width="40%" /><Skeleton height={150} radius={18} /><Skeleton height={20} width="35%" /><Skeleton height={170} radius={24} />
         </View>
-      ) : <>
+      }>{() => !view ? null : <>
         {data?.leadError ? <Banner tone="warn" icon="alert">Lead invitations couldn’t be checked. Open Leads and try again. Everything else here is up to date.</Banner> : null}
         {error ? <Banner tone="warn" icon="alert">{error}</Banner> : null}
 
@@ -181,7 +185,7 @@ export default function Dashboard() {
           <Cell icon="list" title="Tasks" sub="Checklists for your events" onPress={() => router.push('/tasks')} />
           <Cell icon="calendar" title="Bookings" sub="Requests and confirmed work" onPress={() => router.push('/(tabs)/bookings')} />
         </Group>
-      </>}
+      </>}</Loadable>}
     </Screen>
   );
 }

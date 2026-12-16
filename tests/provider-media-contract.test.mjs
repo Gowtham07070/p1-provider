@@ -39,6 +39,7 @@ async function harness(options={}) {
     if(name==='expo/fetch')return {fetch:async(url,init)=>{calls.push({method:'PUT',path:url,headers:init.headers});return{ok:true,status:200};}};
     if(name==='./document-flow.mjs')return documentFlow;
     if(name==='./api')return {api,API_BASE_URL:'https://api.keystone.test/api/v1',accessToken:async()=> 'access-token'};
+    if(name==='./picked-files')return {discardPickedFile:uri=>calls.push({method:'DISCARD',path:uri})};
     if(name==='./media-upload-policy')return {getMediaUploadPolicy:async()=>policy,
       validatePickedMediaFile:(_policy,context,file)=>{
         const allowed=policy.purposes[context]?.[file.mimeType];
@@ -61,6 +62,8 @@ test('provider portfolio upload validates, transfers authenticated bytes, then c
     ['PUT','https://api.keystone.test/api/v1/media/media-1/content'],
     ['GET','/media/media-1/status'],
     ['POST','/media/media-1/scan'],
+    // Keystone stored the file, so the copy the picker left on the phone is deleted.
+    ['DISCARD','file:///test.jpg'],
   ]);
   assert.equal(calls[1].headers.Authorization,'Bearer access-token');
   assert.equal(calls[0].body.context,'VENDOR_PORTFOLIO');
@@ -156,7 +159,7 @@ test('the upload screen sends the file and creates its record in one step, with 
   assert.match(verification,/Replace this document/);
   assert.match(verification,/purpose:'verification',documentType/);
   assert.match(onboarding,/media\?purpose=portfolio/);
-  assert.match(profile,/title="Portfolio photos"[^\n]*media\?purpose=portfolio/);
-  assert.match(profile,/title="Verification & listing status"[^\n]*\/\(onboarding\)\/verification/);
+  assert.match(profile,/'Portfolio photos'[^\n]*media\?purpose=portfolio/);
+  assert.match(profile,/'Verification and listing'[^\n]*'\/\(onboarding\)\/verification'/);
   assert.doesNotMatch(profile,/\/\(onboarding\)\/media'/);
 });

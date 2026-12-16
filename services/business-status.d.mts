@@ -1,0 +1,1 @@
+export declare function businessStatus(input: { live: boolean | null | undefined; records: ReadonlyArray<{ status?: string | null }> | null | undefined }): [label: string, tone: 'ok' | 'warn' | 'bad' | 'neutral'];

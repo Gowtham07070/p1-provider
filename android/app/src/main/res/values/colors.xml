@@ -1,4 +1,5 @@
 <resources>
-  <color name="splashscreen_background">#147A7E</color>
+  <!-- The app's light background (ui/tokens.ts foundation), so the splash hands over to the first screen without a colour jump. -->
+  <color name="splashscreen_background">#F4FAF9</color>
   <color name="colorPrimary">#147A7E</color>
 </resources>

@@ -2,11 +2,23 @@ import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import * as SecureStore from 'expo-secure-store';
 import { resolveApiBaseUrl } from './api-url';
 
-export const API_BASE_URL = resolveApiBaseUrl(process.env.EXPO_PUBLIC_API_BASE_URL);
+// Plain http is accepted only in development builds (a backend on this computer); release builds must use https.
+export const API_BASE_URL = resolveApiBaseUrl(process.env.EXPO_PUBLIC_API_BASE_URL, { allowHttp: typeof __DEV__ !== 'undefined' && __DEV__ });
 const baseURL = API_BASE_URL;
 export const api = axios.create({ baseURL, timeout: 15_000, headers: { Accept: 'application/json', 'Content-Type': 'application/json' } });
 const tokenKeys = { access: 'keystone.access', refresh: 'keystone.refresh' };
 let refreshTask: Promise<string | null> | null = null;
+/**
+ * Bumped whenever the stored session is cleared (sign-out, expiry, or a new sign-in, which clears first). A token refresh that started
+ * under an older session is discarded instead of writing that session's tokens over the new one.
+ */
+let sessionGeneration = 0;
+/**
+ * Requests that must not trigger a token refresh: they either create a session or do not need one. Everything else, including
+ * /auth/me and /auth/logout, refreshes an expired access token and retries, so signing out still revokes the session on the server.
+ */
+const NO_REFRESH = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/forgot-password', '/auth/reset-password', '/auth/email-otp'];
+export const skipsRefresh = (url: string | undefined) => !url || NO_REFRESH.some(path => url.includes(path));
 let sessionExpiredHandler: (() => void) | null = null;
 export function onSessionExpired(handler: (() => void) | null) { sessionExpiredHandler = handler; }
 
@@ -22,6 +34,7 @@ export async function saveTokens(accessToken: string, refreshToken: string) {
   await SecureStore.setItemAsync(tokenKeys.refresh, refreshToken);
 }
 export async function clearTokens() {
+  sessionGeneration += 1;
   await Promise.all([SecureStore.deleteItemAsync(tokenKeys.access), SecureStore.deleteItemAsync(tokenKeys.refresh)]);
 }
 export async function accessToken() { return SecureStore.getItemAsync(tokenKeys.access); }
@@ -35,10 +48,13 @@ api.interceptors.request.use(async (config) => {
 async function refresh(): Promise<string | null> {
   if (refreshTask) return refreshTask;
   refreshTask = (async () => {
+    const generation = sessionGeneration;
     const refreshToken = await SecureStore.getItemAsync(tokenKeys.refresh);
     if (!refreshToken) return null;
     try {
       const { data } = await axios.post(`${baseURL}/auth/refresh`, { refreshToken }, { timeout: 15_000, headers: { Accept: 'application/json' } });
+      // Signed out, or another account signed in, while this was in flight: its tokens belong to a session that no longer exists.
+      if (generation !== sessionGeneration) return null;
       if (typeof data?.accessToken !== 'string' || typeof data?.refreshToken !== 'string') {
         await clearTokens();
         sessionExpiredHandler?.();
@@ -47,7 +63,7 @@ async function refresh(): Promise<string | null> {
       await saveTokens(data.accessToken, data.refreshToken);
       return data.accessToken as string;
     } catch (error) {
-      if (axios.isAxiosError(error) && [401, 403].includes(error.response?.status ?? 0)) await clearTokens();
+      if (generation === sessionGeneration && axios.isAxiosError(error) && [401, 403].includes(error.response?.status ?? 0)) await clearTokens();
       if (error instanceof ApiError) throw error;
       throw error;
     }
@@ -57,7 +73,7 @@ async function refresh(): Promise<string | null> {
 
 api.interceptors.response.use((response) => response, async (error: AxiosError) => {
   const request = error.config as (InternalAxiosRequestConfig & { _retried?: boolean }) | undefined;
-  if (error.response?.status === 401 && request && !request._retried && !request.url?.includes('/auth/')) {
+  if (error.response?.status === 401 && request && !request._retried && !skipsRefresh(request.url)) {
     request._retried = true;
     let token: string | null;
     try { token = await refresh(); }
@@ -73,7 +89,7 @@ api.interceptors.response.use((response) => response, async (error: AxiosError) 
       await clearTokens();
       sessionExpiredHandler?.();
     }
-  } else if (error.response?.status === 401 && request?._retried && !request.url?.includes('/auth/')) {
+  } else if (error.response?.status === 401 && request?._retried && !skipsRefresh(request.url)) {
     await clearTokens();
     sessionExpiredHandler?.();
   }

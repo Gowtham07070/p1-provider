@@ -56,7 +56,7 @@ export default function LeadInvitationDetail() {
       }},
     ]);
   };
-  if (!lead&&!error) return <Loading label="Loading invitation…"/>;
+  if (!lead&&!error) return <Loading variant="detail" label="Loading invitation…"/>;
   if (!lead) return <ErrorState message={error||'Invitation unavailable.'} onRetry={refresh}/>;
   const snapshot=lead.requestSnapshot??{};
   const expired=Date.parse(lead.expiresAt)<=Date.now();

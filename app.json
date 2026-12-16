@@ -20,12 +20,12 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/keystone-provider-splash.png",
-          "imageWidth": 245,
+          "image": "./assets/keystone-provider-logo.png",
+          "imageWidth": 132,
           "resizeMode": "contain",
-          "backgroundColor": "#147A7E",
+          "backgroundColor": "#F4FAF9",
           "dark": {
-            "image": "./assets/keystone-provider-splash.png",
+            "image": "./assets/keystone-provider-logo.png",
             "backgroundColor": "#0F1D1E"
           }
         }
@@ -50,7 +50,10 @@
         "backgroundColor": "#147A7E"
       },
       "blockedPermissions": [
-        "android.permission.CAMERA"
+        "android.permission.CAMERA",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT"
       ]
     },
     "extra": {

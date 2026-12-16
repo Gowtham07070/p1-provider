@@ -3,11 +3,11 @@ import { api } from './api';
 export type ProviderSelf = {
   id:string;businessName:string;
   /** Sent by backends from Dec 2026; undefined on older ones. */
-  description?:string|null;address?:string|null;city?:string|null;
+  description?:string|null;yearsInBusiness?:number|null;address?:string|null;city?:string|null;
   latitude?:number|null;longitude?:number|null;areas?:Array<{id:string;city:string;locality?:string|null;pincode?:string|null}>;
 };
 export type UpdateBusinessDetails = {
-  businessName:string;description?:string;startingPrice?:string;
+  businessName?:string;description?:string;yearsInBusiness?:number;startingPrice?:string;
 };
 export const providerProfile = {
   // This authenticated endpoint resolves the real provider profile ID for the logged-in account.

@@ -2,6 +2,7 @@ import { File } from 'expo-file-system';
 import { fetch as expoFetch } from 'expo/fetch';
 import { api, API_BASE_URL, accessToken } from './api';
 import { getMediaUploadPolicy, validatePickedMediaFile } from './media-upload-policy';
+import { discardPickedFile } from './picked-files';
 import { SCAN_WAIT_DELAYS_MS, fileProblem, findSubmission, scanStep } from './document-flow.mjs';
 
 export type ProviderUploadContext = 'VENDOR_PORTFOLIO' | 'VERIFICATION_DOCUMENT';
@@ -50,11 +51,13 @@ export async function uploadProviderMedia(
     // A scan is permitted for the owner. Failure means keep it in review; never attach.
     try{
       const {data:scanned}=await api.post<ProviderMediaRecord>(`/media/${encodeURIComponent(received.id)}/scan`,{},{signal});
-      if(scanned?.id===received.id)return scanned;
+      if(scanned?.id===received.id){discardPickedFile(file.uri);return scanned;}
     }catch{
       // Background/manual scanner availability varies; the UI reports actual state.
     }
   }
+  // Keystone holds the file now, and Try again resumes from the stored copy: the one on the phone is no longer needed.
+  discardPickedFile(file.uri);
   return received;
 }
 

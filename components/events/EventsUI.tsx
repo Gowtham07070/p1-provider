@@ -3,7 +3,7 @@ import { Card, Empty, ErrorState, Loading, StatusBadge } from '@/components/comm
 import { spacing, useTheme } from '@/constants/theme';
 
 export function EventLoading() {
-  return <Loading label="Loading event information…"/>;
+  return <Loading variant="detail" label="Loading event information…"/>;
 }
 
 export function EventError({ message, onRetry }: { message: string; onRetry: () => void }) {

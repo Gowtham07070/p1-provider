@@ -6,7 +6,7 @@ import { friendlyError, normalizeApiError } from '@/services/api';
 import { bookings } from '@/services/client';
 import { bookingAdvance, bookingStatus, bookingTotal, bookingWhen, eventLocationText, needsAnswer, respondByText } from '@/services/booking-view.mjs';
 import type { Booking } from '@/services/types';
-import { Banner, Button, Cell, Field, Group, Screen, SectionHeading, Skeleton, StateView, Tag, inr, type, useTokens } from '@/ui';
+import { Banner, Button, Cell, FadeIn, Field, Group, Screen, SectionHeading, Skeleton, StateView, Tag, inr, type, useLoadGate, useTokens } from '@/ui';
 
 const router = expoRouter as unknown as { push: (href: string) => void; replace: (href: string) => void; back: () => void; canGoBack: () => boolean };
 const money = (value: string | number | null | undefined) => { const n = Number(value); return value !== null && value !== undefined && value !== '' && Number.isFinite(n) ? inr(n) : null; };
@@ -78,8 +78,10 @@ export default function BookingDetail() {
     finally { submitting.current = false; setBusy(false); }
   };
 
+  // A quick load shows no skeleton; a slower one shows it long enough not to blink.
+  const phase = useLoadGate(!data && !error);
   const header = { kind: 'back' as const, backLabel: 'Bookings', onBack: () => (router.canGoBack() ? router.back() : router.replace('/(tabs)/bookings')), title: 'Booking' };
-  if (!data && !error) return <Screen header={header}><View style={{ gap: 12, marginTop: 16 }}><Skeleton height={28} width="60%" /><Skeleton height={120} /><Skeleton height={120} /></View></Screen>;
+  if (phase !== 'content') return <Screen header={header}>{phase === 'skeleton' ? <FadeIn duration={160}><View style={{ gap: 12, marginTop: 16 }}><Skeleton height={28} width="60%" /><Skeleton height={120} /><Skeleton height={120} /></View></FadeIn> : null}</Screen>;
   if (!data) return <Screen header={header}><StateView icon="alert" tone="bad" title="Booking unavailable" body={error || 'This booking could not be found.'} actionLabel="Try again" onAction={refresh} /></Screen>;
 
   const [label, tone] = bookingStatus(data);

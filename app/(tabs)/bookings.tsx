@@ -1,12 +1,13 @@
 import { router as expoRouter, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { RefreshControl, View } from 'react-native';
+import { NotificationBell } from '@/components/NotificationBell';
 import { useAuth } from '@/providers/AuthProvider';
 import { friendlyError } from '@/services/api';
 import { bookings as bookingApi } from '@/services/client';
 import { bookingId, bookingStatus, bookingTotal, bookingWhen, groupBookings, needsAnswer, respondByText } from '@/services/booking-view.mjs';
 import type { Booking } from '@/services/types';
-import { Banner, Button, Cell, Group, Screen, SectionHeading, Skeleton, StateView, Tag, inr, useTokens } from '@/ui';
+import { Banner, Button, Cell, Group, Loadable, Screen, SectionHeading, Skeleton, StateView, StatPill, StatRow, Tag, inr, useTokens } from '@/ui';
 
 const router = expoRouter as unknown as { push: (href: string) => void };
 
@@ -46,10 +47,17 @@ export default function Bookings() {
   };
 
   return (
-    <Screen tabs header={{ kind: 'root', title: 'Bookings', sub: 'Booking requests customers sent you' }}
+    <Screen tabs header={{ kind: 'root', title: 'Bookings', sub: 'Booking requests customers sent you', right: <NotificationBell filled />, icon: 'calendar',
+      summary: rows ? (
+        <StatRow>
+          <StatPill value={groups.answer.length} label="Need your answer" tone={groups.answer.length ? 'warn' : 'neutral'} icon="clock" />
+          <StatPill value={groups.upcoming.length} label="Upcoming" icon="calendar" />
+          <StatPill value={groups.past.length} label="Past" tone="neutral" />
+        </StatRow>
+      ) : undefined }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={retry} tintColor={t.link} colors={[t.link]} />}>
-      {!rows && !error ? <View style={{ gap: 12, marginTop: 16 }}><Skeleton height={64} /><Skeleton height={64} /><Skeleton height={64} /></View>
-        : !rows ? <StateView icon="alert" tone="bad" title="Bookings didn’t load" body={error} actionLabel="Try again" onAction={retry} />
+      <Loadable loading={!rows && !error} skeleton={<View style={{ gap: 12, marginTop: 16 }}><Skeleton height={64} /><Skeleton height={64} /><Skeleton height={64} /></View>}>{() => (
+        !rows ? <StateView icon="alert" tone="bad" title="Bookings didn’t load" body={error} actionLabel="Try again" onAction={retry} />
         : !rows.length ? <StateView icon="calendar" title="No bookings yet"
             body="When a customer picks your quote and asks to book you, the request shows here for you to accept or decline."
             actionLabel="Open leads" onAction={() => router.push('/(tabs)/enquiries')} />
@@ -59,7 +67,7 @@ export default function Bookings() {
           {groups.upcoming.length ? <><SectionHeading first={!groups.answer.length} title="Upcoming" /><Group>{groups.upcoming.map(row)}</Group></> : null}
           {groups.past.length ? <><SectionHeading first={!groups.answer.length && !groups.upcoming.length} title="Past and closed" /><Group>{groups.past.map(row)}</Group></> : null}
           <View style={{ marginTop: 20 }}><Button label="Your quotes" variant="secondary" icon="receipt" onPress={() => router.push('/quotations')} /></View>
-        </>}
+        </>)}</Loadable>
     </Screen>
   );
 }

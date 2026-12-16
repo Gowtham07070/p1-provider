@@ -1,18 +1,21 @@
-import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { AppState, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Empty, ErrorState, Loading, ScreenHeader, StatusBadge } from '@/components/common/UI';
-import { radius, spacing, useTheme } from '@/constants/theme';
+import { AppState, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { NotificationBell } from '@/components/NotificationBell';
 import { useAuth } from '@/providers/AuthProvider';
 import { watchConversation, resumeConversations, pauseConversations } from '@/realtime/conversations';
 import { friendlyError } from '@/services/api';
 import { partnerMessaging, type PartnerConversation } from '@/services/partner-messaging';
 import { conversationTitle } from '@/services/provider-readiness.mjs';
+import { conversationKind, conversationTime } from '@/services/tab-view.mjs';
+import { Banner, Button, Cell, Group, Loadable, Screen, Skeleton, StateView, StatPill, StatRow, type, useTokens } from '@/ui';
 
+/**
+ * Messages (v2): the conversations Keystone has authorised this partner to join, newest first, with unread counts. Updates arrive live
+ * (and every 30 s as a fallback); older conversations load at the end.
+ */
 export default function PartnerMessages(){
-  const {colors}=useTheme();const {user}=useAuth();
+  const t=useTokens();const {user}=useAuth();
   const [rows,setRows]=useState<PartnerConversation[]>([]);
   const [busy,setBusy]=useState(true);
   const [moreBusy,setMoreBusy]=useState(false);
@@ -77,43 +80,42 @@ export default function PartnerMessages(){
     finally{setMoreBusy(false)}
   };
   const totalUnread=useMemo(()=>rows.reduce((sum,item)=>sum+Math.max(item.unreadCount||0,0),0),[rows]);
-  if(busy&&!rows.length)return <Loading label="Loading your conversations…"/>;
-  if(error&&!rows.length)return <ErrorState message={error} onRetry={refresh}/>;
-  return <SafeAreaView edges={['top']} style={[styles.safe,{backgroundColor:colors.background}]}>
-    <FlatList data={rows} keyExtractor={row=>row.id} contentContainerStyle={styles.list}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary}/>}
-      ItemSeparatorComponent={()=><View style={{height:spacing.sm}}/>}
-      ListHeaderComponent={<View style={styles.header}>
-        <ScreenHeader title="Messages" detail="Customer and event-team conversations you are authorized to join."/>
-        <Text style={{fontSize:12,color:colors.secondary}}>{live?'● Live inbox':'Messages sync automatically when connected'}</Text>
-        {totalUnread?<StatusBadge status={`${totalUnread} UNREAD`}/>:null}
-        <Text style={[styles.note,{color:colors.secondary}]}>Your inbox only shows authorized conversations. Direct customer contact remains restricted until Keystone confirms the required booking permissions.</Text>
-        {error?<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>:null}
-      </View>}
-      renderItem={({item})=><Card accessibilityLabel={`Open ${conversationTitle(item)}, ${item.unreadCount||0} unread`} onPress={()=>router.push(`/conversations/${item.id}` as never)}>
-        <View style={styles.row}>
-          <View style={[styles.icon,{backgroundColor:colors.softPrimary}]}><Ionicons name="chatbubbles-outline" size={22} color={colors.primary}/></View>
-          <View style={{flex:1,gap:4}}>
-            <Text numberOfLines={1} style={[styles.name,{color:colors.text}]}>{conversationTitle(item)}</Text>
-            <Text numberOfLines={1} style={[styles.meta,{color:colors.secondary}]}>{item.type.replaceAll('_',' ')}{item.updatedAt?` · ${new Date(item.updatedAt).toLocaleDateString('en-IN')}`:''}</Text>
-            <Text numberOfLines={2} style={[styles.preview,{color:colors.secondary}]}>{item.lastMessage?.body||'No visible messages yet'}</Text>
-          </View>
-          {item.unreadCount>0?<View style={[styles.unread,{backgroundColor:colors.primary}]}><Text style={{color:colors.onPrimary,fontWeight:'800'}}>{item.unreadCount}</Text></View>:null}
-        </View>
-      </Card>}
-      ListEmptyComponent={<Empty title="No conversations yet" detail="Messages appear here once Keystone authorizes you for an event, booking, or other conversation. A lead invitation does not automatically open unrestricted customer chat."/>}
-      ListFooterComponent={hasMore||moreError?<View style={{gap:spacing.sm,paddingTop:spacing.lg}}>
-        {moreError?<Text accessibilityRole="alert" style={{color:colors.danger}}>{moreError}</Text>:null}
-        <Button title={moreBusy?'Loading more…':'Load older conversations'} tone="outline" onPress={()=>void loadMore()} disabled={moreBusy}/>
-      </View>:undefined}
-    />
-  </SafeAreaView>;
+  return <Screen tabs header={{kind:'root',title:'Messages',sub:'Customers and event teams',right:<NotificationBell filled/>,icon:'chat',
+    summary:<StatRow>
+      <StatPill label={live?'Live':'Syncing'} tone={live?'ok':'neutral'} icon={live?'check':'refresh'}/>
+      <StatPill value={totalUnread} label="Unread" tone={totalUnread?'brand':'neutral'} icon="chat"/>
+      <StatPill value={rows.length} label={rows.length===1?'Conversation':'Conversations'} tone="neutral"/>
+    </StatRow>}}
+    refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={t.link} colors={[t.link]}/>}>
+    <Loadable loading={busy&&!rows.length} skeleton={<View style={{gap:12,marginTop:8}}><Skeleton height={72} radius={14}/><Skeleton height={72} radius={14}/><Skeleton height={72} radius={14}/></View>}>{()=>(
+      error&&!rows.length?<StateView icon="alert" tone="bad" title="Messages didn’t load" body={error} actionLabel="Try again" onAction={refresh}/>
+      :!rows.length?<StateView icon="chat" title="No conversations yet"
+          body="Conversations appear once Keystone adds you to an event, a booking or a support thread. A lead invitation alone does not open a chat with the customer."/>
+      :<>
+        {error?<View style={{marginBottom:12}}><Banner tone="warn" icon="alert">{error}</Banner></View>:null}
+        <Group>
+          {rows.map(item=>{
+            const title=conversationTitle(item);
+            const preview=item.lastMessage?.body?.trim()||'No messages yet';
+            const unread=Math.max(item.unreadCount||0,0);
+            const when=item.updatedAt?conversationTime(item.updatedAt):'';
+            return <Cell key={item.id} icon="chat" title={title}
+              sub={`${[conversationKind(item.type),when].filter(Boolean).join(' · ')}\n${preview.replace(/\s+/g,' ').slice(0,90)}`}
+              trailing={unread?<View style={[styles.unread,{backgroundColor:t.link}]}><Text style={styles.unreadText}>{unread>99?'99+':unread}</Text></View>:undefined}
+              accessibilityLabel={`${title}, ${unread?`${unread} unread, `:''}${preview}`}
+              onPress={()=>router.push(`/conversations/${encodeURIComponent(item.id)}` as never)}/>;
+          })}
+        </Group>
+        {hasMore||moreError?<View style={{gap:10,marginTop:14}}>
+          {moreError?<Banner tone="bad" icon="alert">{moreError}</Banner>:null}
+          <Button label={moreBusy?'Loading…':'Show older conversations'} variant="secondary" busy={moreBusy} onPress={()=>void loadMore()}/>
+        </View>:null}
+      </>)}</Loadable>
+    <Text style={[type.foot,{color:t.secondary,marginTop:18}]}>You only see conversations you are part of. Direct customer contact opens once Keystone confirms the booking.</Text>
+  </Screen>;
 }
+
 const styles=StyleSheet.create({
-  safe:{flex:1},list:{padding:spacing.lg,paddingBottom:spacing.xxl,flexGrow:1},
-  header:{gap:spacing.md,marginBottom:spacing.lg},note:{fontSize:13,lineHeight:20},
-  row:{flexDirection:'row',alignItems:'center',gap:spacing.md},
-  icon:{width:46,height:46,borderRadius:radius.md,alignItems:'center',justifyContent:'center'},
-  name:{fontSize:17,fontWeight:'800'},meta:{fontSize:12},preview:{fontSize:14,lineHeight:20},
-  unread:{minWidth:30,height:30,borderRadius:15,alignItems:'center',justifyContent:'center',paddingHorizontal:5},
+  unread:{minWidth:24,height:24,borderRadius:12,alignItems:'center',justifyContent:'center',paddingHorizontal:6},
+  unreadText:{color:'#FFFFFF',fontSize:12,fontWeight:'700'},
 });
