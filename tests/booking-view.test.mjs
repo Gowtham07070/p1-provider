@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { bookingAdvance, bookingId, bookingStatus, bookingTotal, bookingWhen, eventLocationText, groupBookings, needsAnswer, respondByText } from '../services/booking-view.mjs';
+import { DECLINE_REASONS, LEAD_DECLINE_REASONS, OTHER_REASON, declineReasonText, bookingAdvance, bookingId, bookingStatus, bookingTotal, bookingWhen, eventLocationText, groupBookings, needsAnswer, respondByText } from '../services/booking-view.mjs';
 
 const base = { id: 'b1', status: 'AWAITING_VENDOR', providerStatus: 'PENDING', startAt: '2027-02-14T11:30:00.000Z', endAt: '2027-02-14T18:00:00.000Z', timeZone: 'Asia/Kolkata' };
 
@@ -61,4 +62,33 @@ test('event location is described in plain words', () => {
   assert.equal(eventLocationText({ shared: false, reason: 'NOT_ACCEPTED_YET' }), 'The exact place is shared once you accept.');
   assert.equal(eventLocationText({ shared: false, reason: 'OTHER' }), 'The exact place is not shared for this booking.');
   assert.equal(eventLocationText(null), null);
+});
+
+test('declining offers five reasons and Other, and sends the customer plain words', () => {
+  assert.equal(DECLINE_REASONS.length, 6);
+  assert.equal(DECLINE_REASONS.at(-1).value, OTHER_REASON);
+  assert.equal(new Set(DECLINE_REASONS.map(reason => reason.value)).size, 6);
+  assert.equal(declineReasonText('BOOKED', ''), 'Already booked on this date');
+  // Text typed under Other before changing their mind is not sent.
+  assert.equal(declineReasonText('TOO_FAR', 'half typed'), 'Too far from where we work');
+  assert.equal(declineReasonText(OTHER_REASON, '  Our decorator is on leave  '), 'Our decorator is on leave');
+  // Nothing to send yet: nothing chosen, Other left empty or too short, an unknown choice.
+  for (const [choice, typed] of [['', ''], [OTHER_REASON, ''], [OTHER_REASON, ' ab '], ['NOPE', 'text']]) assert.equal(declineReasonText(choice, typed), null);
+});
+
+test('the booking page chooses the reason from the dropdown and shows the typing box only for Other', async () => {
+  const [page, picker] = await Promise.all(['../app/bookings/[bookingId].tsx', '../components/DeclineReason.tsx'].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
+  assert.match(page, /<DeclineReason choice=\{reasonChoice\}/);
+  assert.match(page, /variant="danger"[^\n]*disabled=\{busy \|\| !declineReason\}/);
+  assert.match(page, /scrollRef=\{page\}/);
+  assert.match(picker, /reasons = DECLINE_REASONS/);
+  assert.match(picker, /\{other \? <Field/);
+});
+
+test('a lead has the same reasons, and the budget: nothing has been quoted yet', () => {
+  assert.deepEqual(LEAD_DECLINE_REASONS.filter(reason => reason.value !== 'BUDGET'), DECLINE_REASONS);
+  assert.equal(LEAD_DECLINE_REASONS.at(-1).value, OTHER_REASON);
+  assert.equal(declineReasonText('BUDGET', '', LEAD_DECLINE_REASONS), 'The budget is too low for this work');
+  assert.equal(declineReasonText('BUDGET', ''), null);
+  assert.equal(declineReasonText(OTHER_REASON, 'On leave', LEAD_DECLINE_REASONS), 'On leave');
 });

@@ -1,0 +1,81 @@
+import { partnerMessaging, type PartnerConversation, type PartnerConversationDetails, type PartnerMessage } from './partner-messaging';
+
+/**
+ * Chats this session has already seen, so opening one is instant, like WhatsApp: the chat list, and each chat's details and latest
+ * messages. Screens draw from here straight away and refresh in the background. When the chat list loads, the newest chats are
+ * fetched ahead of time, so even the first tap on a chat opens it fully drawn.
+ *
+ * It lives in memory only and belongs to one account: a different account, or signing out, empties it, so one partner never sees
+ * another's messages, and nothing is left on the phone afterwards.
+ */
+export type CachedThread = { details?: PartnerConversationDetails; messages: PartnerMessage[]; nextCursor: string | null };
+
+const MAX_THREADS = 40;
+const PREFETCH = 8;
+
+let owner: string | null = null;
+let list: PartnerConversation[] | undefined;
+const threads = new Map<string, CachedThread>();
+const inFlight = new Set<string>();
+
+function session(userId: string) {
+  if (owner !== userId) { owner = userId; list = undefined; threads.clear(); inFlight.clear(); }
+}
+
+/** Newest first, one row per message (a later copy of the same message wins). */
+export function mergeMessages(...pages: PartnerMessage[][]): PartnerMessage[] {
+  const byId = new Map<string, PartnerMessage>();
+  for (const page of pages) for (const row of page) byId.set(row.id, { ...byId.get(row.id), ...row });
+  return [...byId.values()].sort((a, b) => Number(b.seq || 0) - Number(a.seq || 0) || Date.parse(b.createdAt) - Date.parse(a.createdAt));
+}
+
+export const chatCache = {
+  list(userId: string | undefined): PartnerConversation[] | undefined {
+    if (!userId) return undefined;
+    session(userId);
+    return list;
+  },
+  setList(userId: string, rows: PartnerConversation[]) {
+    session(userId);
+    list = rows;
+  },
+  /** The chat as last seen, or undefined if this session has not loaded it. */
+  thread(userId: string | undefined, id: string | undefined): CachedThread | undefined {
+    if (!userId || !id) return undefined;
+    session(userId);
+    return threads.get(id);
+  },
+  /** The chat's row in the chat list: enough to draw its header (who it is with) before its details arrive. */
+  summary(userId: string | undefined, id: string | undefined): PartnerConversation | undefined {
+    if (!userId || !id) return undefined;
+    session(userId);
+    return list?.find(row => row.id === id);
+  },
+  setThread(userId: string, id: string, thread: CachedThread) {
+    session(userId);
+    threads.delete(id);
+    threads.set(id, thread);
+    // Keep the most recently used chats; the oldest fall out first.
+    while (threads.size > MAX_THREADS) threads.delete(threads.keys().next().value as string);
+  },
+  /**
+   * Loads the newest chats that are not cached yet, a few at a time, in the background. Reading ahead never marks anything as read:
+   * only opening a chat does. A failure is ignored: the chat then loads when it is opened.
+   */
+  prefetch(userId: string, ids: string[]) {
+    session(userId);
+    const todo = ids.slice(0, PREFETCH).filter(id => !threads.has(id) && !inFlight.has(id));
+    const next = async (): Promise<void> => {
+      const id = todo.shift();
+      if (!id) return;
+      inFlight.add(id);
+      try {
+        const [details, page] = await Promise.all([partnerMessaging.get(id), partnerMessaging.messages(id)]);
+        if (owner === userId && !threads.has(id)) chatCache.setThread(userId, id, { details, messages: mergeMessages(page.messages), nextCursor: page.nextCursor });
+      } catch { /* Loads on open instead. */ } finally { inFlight.delete(id); }
+      if (owner === userId) await next();
+    };
+    void Promise.all([next(), next(), next()]);
+  },
+  clear() { owner = null; list = undefined; threads.clear(); inFlight.clear(); },
+};

@@ -50,7 +50,10 @@ test('messaging guards reject blank and overlong content; names use no invented 
 test('provider GPS screen uses explicit foreground permission and owner-protected location update',async()=>{
   const [screen,profile]=await Promise.all([read('app/(onboarding)/location.tsx'),read('services/provider-profile.ts')]);
   assert.match(screen,/requestForegroundPermissionsAsync/);
-  assert.match(screen,/Save location to Keystone/);
+  // One Save address button: no Cancel or Update address.
+  assert.doesNotMatch(screen,/label="Cancel"|'Update address'/);
+  assert.match(screen,/'Address saved'/);
+  assert.doesNotMatch(screen,/Address up to date/);
   assert.match(screen,/providerProfile\.saveLocation/);
   assert.match(screen,/validLocationInput/);
   assert.match(profile,/providers\/\$\{encodeURIComponent\(id\)\}\/location/);
@@ -90,4 +93,47 @@ test('booking screens never manufacture a payment or confirmation',async()=>{
   assert.doesNotMatch(client,/bookings = \{[^\n]*(pay|confirm):/);
   assert.match(detail,/No payment is recorded yet/);
   assert.doesNotMatch(screen,/post\(/);
+});
+
+test('pressing Update address or Cancel never makes the page jump: one fixed-height slot fades between states', async () => {
+  const screen = await read('app/(onboarding)/location.tsx');
+  assert.match(screen, /const slot = !located \? 'first' : changed \? 'edit' : updated \? 'updated' : 'saved';/);
+  assert.match(screen, /<Animated\.View style=\{\[styles\.statusSlot, \{ opacity: fade \}\]\}>/);
+  assert.match(screen, /statusSlot: \{ minHeight: 28,/);
+  // No confirmation banner pops in above the buttons.
+  assert.doesNotMatch(screen, /title="Address updated"/);
+  assert.match(screen, /setTimeout\(\(\) => setUpdated\(false\), 2500\)/);
+});
+
+test('Location and service areas is two steps: Address, then Service areas, moving on with Next once the address is saved', async () => {
+  const [screen, checklist] = await Promise.all([read('app/(onboarding)/location.tsx'), read('app/(onboarding)/index.tsx')]);
+  assert.match(screen, /<Segmented options=\{STEPS\} value=\{step\} onChange=\{next => goTo\(next\)\} \/>/);
+  // One way to move between steps: the tabs at the top (or a swipe), no Next, Back or Done buttons at the bottom.
+  assert.doesNotMatch(screen, /label="Next: Service areas"|label="Done"|label="Back"/);
+  // Saving the address leaves the screen when areas are already set, else moves on to step 2; saving areas leaves the screen.
+  assert.match(screen, /setTimeout\(\(\) => \(hasAreas \? goBack\(\) : goTo\('areas'\)\), 900\);/);
+  assert.match(screen, /onSaved=\{\(\) => setTimeout\(goBack, 900\)\}/);
+  // The steps are swipeable pages kept in step with the switch.
+  assert.match(screen, /<ScrollView ref=\{pager\} horizontal pagingEnabled[^\n]*onScroll=\{onSwipe\}/);
+  assert.match(screen, /const next = STEP_ORDER\[Math\.round\(event\.nativeEvent\.contentOffset\.x \/ width\)\];/);
+  // Step 2 opens once an address is saved.
+  assert.match(screen, /label: areaCount \? `2\. Areas · \$\{areaCount\}` : '2\. Service areas', disabled: !located/);
+  assert.match(screen, /horizontal pagingEnabled scrollEnabled=\{located\}/);
+  assert.match(screen, /<ScrollView ref=\{pager\} horizontal pagingEnabled[^\n]*onScroll=\{onSwipe\}/);
+  // The checklist's "Areas you serve" opens straight on step 2.
+  assert.match(screen, /params\.step === 'areas' \? 'areas' : 'address'/);
+  assert.match(checklist, /href: '\/\(onboarding\)\/location\?step=areas'/);
+});
+
+test('the address and area buttons sit in a fixed bottom bar and never disappear, only grey out', async () => {
+  const [screen, areas] = await Promise.all([read('app/(onboarding)/location.tsx'), read('components/ServiceAreas.tsx')]);
+  assert.match(screen, /return <Screen footer=\{footer\}/);
+  // Greyed out until every address field is filled in correctly (and differs from what is saved).
+  assert.match(screen, /const canSaveAddress = !!profile && !locked && valid && \(!located \|\| changed\);/);
+  assert.match(screen, /<Button label=\{busy \? 'Saving…' : 'Save address'\} icon="pin" busy=\{busy\} disabled=\{!canSaveAddress\}/);
+  assert.match(screen, /<Button label=\{areaAction\?\.label \?\? 'Save areas'\} icon="check"[^\n]*disabled=\{!areaAction \|\| areaAction\.disabled\}/);
+  // Picked areas show straight away as chips, and the button saves them.
+  assert.match(areas, /Selected, not saved yet/);
+  assert.match(areas, /pendingAreas\.length > 1 \? `Save \$\{pendingAreas\.length\} areas`/);
+  assert.match(areas, /const addDisabled = locked \|\| !catalog \|\| !pendingAreas\.length;/);
 });

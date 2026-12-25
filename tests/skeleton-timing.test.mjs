@@ -33,3 +33,10 @@ test('every screen with an inline skeleton goes through the gate', async () => {
   // The full-screen skeleton waits too, then fades the placeholders in.
   assert.match(await read('ui/SkeletonScreen.tsx'), /const phase = useLoadGate\(true\);[\s\S]*phase !== 'skeleton' \? null/);
 });
+
+test('the setup checklist loads as its own shape: real step names, shimmering status parts, no lone grey bar', async () => {
+  const screen = await readFile(new URL('../app/(onboarding)/index.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /<Loadable loading=\{loading\} skeleton=\{<SetupSkeleton titles=\{steps\.map\(step => step\.title\)\} \/>\}>/);
+  assert.doesNotMatch(screen, /skeleton=\{<Skeleton height=\{64\} radius=\{14\} \/>\}/);
+  assert.match(screen, /<Skeleton width=\{36\} height=\{36\} radius=\{18\} \/>/);
+});

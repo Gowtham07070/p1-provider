@@ -1,7 +1,16 @@
 export type TagTone = 'brand' | 'ok' | 'warn' | 'bad' | 'neutral';
 export declare function leadStatus(status: string | null | undefined): [label: string, tone: TagTone];
-export declare const LEAD_FILTERS: ReadonlyArray<readonly [value: string, label: string]>;
+export type LeadStageKey = 'ACTION' | 'ACTIVE' | 'BOOKED' | 'CLOSED';
+export declare const LEAD_STAGES: ReadonlyArray<readonly [key: LeadStageKey, label: string, statuses: readonly string[]]>;
+export declare function leadStage(status: string | null | undefined): LeadStageKey;
+export declare const LEAD_FILTERS: ReadonlyArray<readonly [value: 'ALL' | LeadStageKey, label: string]>;
+export declare function leadCounts(rows: ReadonlyArray<{ status?: string | null }> | null | undefined): Record<'ALL' | LeadStageKey, number>;
+export declare function leadSections<T extends { status?: string | null; eventDate?: string | null }>(rows: readonly T[] | null | undefined): { key: LeadStageKey; label: string; rows: T[] }[];
+export declare function invitationSummary(invitations: ReadonlyArray<{ status?: string | null; expiresAt?: string | null }> | null | undefined, now?: number): { open: number; text: string; urgent?: boolean };
 export declare function leadSummary(item: unknown): string;
+export declare function leadTitle(item: unknown): string;
+export declare function leadWho(item: unknown): string;
+export declare function leadWhen(item: unknown, now?: Date): string;
 export declare function leadMatches(item: unknown, query: string): boolean;
 export declare function conversationKind(type: string | null | undefined): string;
 export declare function conversationTime(iso: string, now?: Date): string;

@@ -36,6 +36,10 @@ export function Button({ label, onPress, variant = 'primary', size = 'md', icon,
   const edge = raised ? (sm ? 3 : 4) : 0;
   const r = sm ? radius.buttonSm : radius.button;
   const inactive = disabled || busy;
+  // A disabled raised button is drawn flat: one solid muted face in the same place as an active button's face (so a disabled button
+  // lines up with an active one beside it), with no edge, glow or see-through layers. (Fading the whole 3D button let the edge and
+  // glow show through the face.)
+  const flat = disabled && !busy && raised;
   const fullWidth = block ?? !sm;
   const sinkAnim = useRef(new Animated.Value(0)).current;
   const travel = raised ? edge - 1 : 0;
@@ -57,6 +61,7 @@ export function Button({ label, onPress, variant = 'primary', size = 'md', icon,
     variant === 'ghost' ? t.link :
     variant === 'danger' ? t.danger :
     variant === 'light' ? '#0E4C4F' : '#FFFFFF';
+  const contentColor = flat ? t.tertiary : labelColor;
   const edgeColor = variant === 'primary' ? t.buttonEdge : variant === 'secondary' ? t.secondaryEdge : 'rgba(4,40,42,0.55)';
 
   return (
@@ -71,18 +76,23 @@ export function Button({ label, onPress, variant = 'primary', size = 'md', icon,
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: inactive, busy }}
       hitSlop={h < 44 ? { top: (44 - h) / 2, bottom: (44 - h) / 2 } : undefined}
-      style={[{ height: h + edge, alignSelf: fullWidth ? 'stretch' : 'flex-start', opacity: disabled ? 0.42 : 1 }, style]}
+      style={[{ height: h + edge, alignSelf: fullWidth ? 'stretch' : 'flex-start', opacity: disabled && !flat ? 0.42 : 1 }, style]}
     >
       {({ pressed }) => {
         const content = (
           <View style={[styles.row, { paddingHorizontal: sm ? 14 : 18 }]}>
-            {busy ? <ActivityIndicator size="small" color={labelColor} /> : icon ? <Icon name={icon} size={sm ? 18 : 20} color={labelColor} /> : null}
-            <Text numberOfLines={1} style={[sm ? type.buttonSm : type.button, { color: labelColor }, variant === 'ghost' && !sm ? { fontSize: 16 } : null]}>{label}</Text>
+            {busy ? <ActivityIndicator size="small" color={labelColor} /> : icon ? <Icon name={icon} size={sm ? 18 : 20} color={contentColor} /> : null}
+            <Text numberOfLines={1} style={[sm ? type.buttonSm : type.button, { color: contentColor }, variant === 'ghost' && !sm ? { fontSize: 16 } : null]}>{label}</Text>
           </View>
         );
         // The face stays in normal flow so a button that is not full width still takes its label's width.
         const faceStyle: StyleProp<ViewStyle> = { height: h, borderRadius: r, overflow: 'hidden' };
         const sinking = { transform: [{ translateY: sinkAnim.interpolate({ inputRange: [0, 1], outputRange: [0, travel] }) }] };
+        if (flat) {
+          return (
+            <View style={[faceStyle, { backgroundColor: t.disabledFace, borderWidth: 1, borderColor: t.separator }]}>{content}</View>
+          );
+        }
         return (
           <>
             {raised ? (

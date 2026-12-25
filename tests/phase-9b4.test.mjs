@@ -8,10 +8,11 @@ test('task collection paginates every event and removes assignment N+1 calls', a
   const code = await source('app/tasks.tsx');
   assert.match(code, /totalPages/);
   assert.match(code, /eventCache\.tasks/);
-  assert.match(code, /i\+=5/);
+  assert.match(code, /i ?\+= ?5/);
   assert.doesNotMatch(code, /eventApi\.assignments/);
   assert.match(code, /AbortController/);
-  assert.match(code, /FlatList/);
+  // A long list renders in steps: a FlatList, or a capped list with "Show more".
+  assert.match(code, /FlatList|rows\.slice\(0, shown\)/);
 });
 
 test('operations cache is session isolated, expiring, and invalidatable', async () => {

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Screen slide length on Android, going in and coming back out alike (iOS uses the same 320 ms from app/_layout.tsx). -->
+  <integer name="keystone_screen_transition_ms">320</integer>
+</resources>

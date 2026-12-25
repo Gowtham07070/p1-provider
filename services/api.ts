@@ -1,6 +1,8 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import * as SecureStore from 'expo-secure-store';
 import { resolveApiBaseUrl } from './api-url';
+import { apiErrorFields } from './api-error.mjs';
+import { OFFLINE_CODE, OFFLINE_MESSAGE, reportOnline } from './network';
 
 // Plain http is accepted only in development builds (a backend on this computer); release builds must use https.
 export const API_BASE_URL = resolveApiBaseUrl(process.env.EXPO_PUBLIC_API_BASE_URL, { allowHttp: typeof __DEV__ !== 'undefined' && __DEV__ });
@@ -23,7 +25,13 @@ let sessionExpiredHandler: (() => void) | null = null;
 export function onSessionExpired(handler: (() => void) | null) { sessionExpiredHandler = handler; }
 
 export class ApiError extends Error {
-  constructor(message: string, public status = 0, public code = 'REQUEST_FAILED', public requestId?: string, public details?: unknown[]) {
+  /**
+   * `reason`: the machine-readable reason some handlers send beside the message, for example EMAIL_NOT_VERIFIED or BUSINESS_NAME_LOCKED.
+   * `context`: facts that come with the reason (for EMAIL_NOT_VERIFIED: the e-mail, whether a code was sent, and the sign-up ticket).
+   * `retryAfterSeconds`: from a 429's Retry-After header, when Keystone sent one.
+   */
+  constructor(message: string, public status = 0, public code = 'REQUEST_FAILED', public requestId?: string, public details?: unknown[], public reason?: string,
+    public context?: Record<string, unknown>, public retryAfterSeconds?: number) {
     super(message);
     this.name = 'ApiError';
   }
@@ -71,7 +79,9 @@ async function refresh(): Promise<string | null> {
   return refreshTask;
 }
 
-api.interceptors.response.use((response) => response, async (error: AxiosError) => {
+api.interceptors.response.use((response) => { reportOnline(true); return response; }, async (error: AxiosError) => {
+  // Any answer from the server means the connection works; no answer at all means the partner is offline.
+  reportOnline(!!error.response);
   const request = error.config as (InternalAxiosRequestConfig & { _retried?: boolean }) | undefined;
   if (error.response?.status === 401 && request && !request._retried && !skipsRefresh(request.url)) {
     request._retried = true;
@@ -96,14 +106,29 @@ api.interceptors.response.use((response) => response, async (error: AxiosError) 
   return Promise.reject(normalizeApiError(error));
 });
 
+/**
+ * Checks whether Keystone can be reached, using the public liveness probe (no sign-in, no rate limit). Any answer, even an error status,
+ * means the connection works. Used while the app is offline to notice the connection coming back.
+ */
+export async function probeConnection() {
+  try {
+    await axios.get(`${baseURL}/health/live`, { timeout: 8_000, headers: { Accept: 'application/json' } });
+    reportOnline(true);
+  } catch (error) {
+    reportOnline(axios.isAxiosError(error) && !!error.response);
+  }
+}
+
 export function normalizeApiError(error: unknown): ApiError {
   if (error instanceof ApiError) return error;
   if (axios.isAxiosError(error)) {
     const status = error.response?.status ?? 0;
-    const payload = error.response?.data as { message?: string | string[]; code?: string; requestId?: string; details?: unknown[] } | undefined;
-    const message = Array.isArray(payload?.message) ? payload.message.join('\n') : payload?.message;
-    const code = payload?.code || (status === 401 ? 'UNAUTHORIZED' : status === 403 ? 'FORBIDDEN' : status === 404 ? 'NOT_FOUND' : status === 409 ? 'CONFLICT' : status === 0 ? 'NETWORK_ERROR' : 'REQUEST_FAILED');
-    return new ApiError(message || (status === 0 ? 'Unable to reach Keystone. Check your internet connection and try again.' : error.message), status, code, payload?.requestId, payload?.details);
+    const headers = error.response?.headers as (Record<string, unknown> & { get?: (name: string) => unknown }) | undefined;
+    const retryAfter = typeof headers?.get === 'function' ? headers.get('retry-after') : headers?.['retry-after'];
+    // The route rate limit answers "ThrottlerException: Too Many Requests"; that text is replaced (with Retry-After when sent) and never shown.
+    const fields = apiErrorFields(status, error.response?.data, retryAfter, status === 0 ? OFFLINE_MESSAGE : error.message);
+    const code = fields.code || (status === 401 ? 'UNAUTHORIZED' : status === 403 ? 'FORBIDDEN' : status === 404 ? 'NOT_FOUND' : status === 409 ? 'CONFLICT' : status === 0 ? OFFLINE_CODE : 'REQUEST_FAILED');
+    return new ApiError(fields.message, status, code, fields.requestId, fields.details, fields.reason, fields.context, fields.retryAfterSeconds);
   }
   return new ApiError(error instanceof Error ? error.message : 'Something went wrong. Please try again.');
 }

@@ -51,7 +51,7 @@ export default function EventCoordinationScreen() {
   }, [eventId, user?.id]);
 
   useEffect(() => {
-    const controller = new AbortController(); setBusy(true); setEvent(null); setAssignments([]); setServices([]); setTasks([]);
+    const controller = new AbortController(); setBusy(true);
     load(controller.signal).catch((e) => { if (!controller.signal.aborted) {
       setError(friendlyError(e));
       if ([401, 403, 404].includes(normalizeApiError(e).status)) { setEvent(null); setAssignments([]); setServices([]); setTasks([]); }
@@ -94,7 +94,7 @@ export default function EventCoordinationScreen() {
   return <SafeAreaView style={[s.safe,{backgroundColor:colors.background}]} edges={['top']}>
     <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={busy} onRefresh={() => setReload((n) => n + 1)} tintColor={colors.primary} />} keyboardShouldPersistTaps="handled">
       <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.back}><Text style={[s.backText,{color:colors.primary}]}>‹  Event</Text></Pressable>
-      <Text style={[s.eyebrow,{color:colors.gold}]}>ACCEPTED LEAD EVENT MANAGER</Text>
+      <Text style={[s.eyebrow,{color:colors.goldText}]}>ACCEPTED LEAD EVENT MANAGER</Text>
       <Text style={[s.title,{color:colors.text}]}>{event.name}</Text>
       <EventText muted>{[event.eventDate ? new Date(event.eventDate).toLocaleDateString() : null, event.city, event.venue, event.status.replaceAll('_', ' ')].filter(Boolean).join(' · ')}</EventText>
       {error ? <Text accessibilityRole="alert" style={[s.error,{color:colors.danger}]}>{error}</Text> : null}

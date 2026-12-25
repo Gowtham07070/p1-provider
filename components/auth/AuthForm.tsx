@@ -1,4 +1,4 @@
-import { router, useNavigation } from 'expo-router';
+import { router, useNavigation, type Href } from 'expo-router';
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { BackHandler, ScrollView, StyleSheet, View } from 'react-native';
 import { Banner } from '@/ui';
@@ -28,6 +28,8 @@ export function useAuthForm() {
     const nav = navigation as unknown as { addListener: (event: 'beforeRemove', cb: (e: BeforeRemove) => void) => () => void; dispatch: (action: unknown) => void };
     return nav.addListener('beforeRemove', e => {
       if (leaving.current || isBusy()) return;
+      // Swapped for another auth screen (for example the code step after Sign in): the logo has no home to fly to.
+      if ((e.data.action as { type?: string } | null)?.type === 'REPLACE') { leaving.current = true; return; }
       e.preventDefault();
       leaving.current = true;
       closeForm(() => nav.dispatch(e.data.action));
@@ -35,7 +37,13 @@ export function useAuthForm() {
   }, [navigation, closeForm, isBusy]);
 
   const scrollToTop = useCallback(() => scrollRef.current?.scrollTo({ y: 0, animated: false }), []);
-  return { fade: contentFade('form'), goBack, scrollRef, scrollToTop };
+  /** Swaps this form for another auth screen (for example Sign in from Become a partner), without carrying the logo home first. */
+  const switchTo = useCallback((href: Href) => {
+    if (isBusy() || leaving.current) return;
+    leaving.current = true;
+    router.replace(href);
+  }, [isBusy]);
+  return { fade: contentFade('form'), goBack, switchTo, scrollRef, scrollToTop };
 }
 
 export function FormLogo() {
@@ -47,10 +55,17 @@ export function FormLogo() {
 }
 
 /** The one place a form shows what went wrong, under the logo. */
-export function FormMessage({ message, tone = 'bad' }: { message?: ReactNode; tone?: 'bad' | 'info' }) {
+export function FormMessage({ message, tone = 'bad', action }: { message?: ReactNode; tone?: 'bad' | 'info'; /** Buttons under the message, for example Sign in. */ action?: ReactNode }) {
   if (!message) return null;
-  return <View accessibilityLiveRegion="polite"><Banner tone={tone === 'bad' ? 'bad' : 'brand'} icon={tone === 'bad' ? 'alert' : null}>{message}</Banner></View>;
+  return <View accessibilityLiveRegion="polite"><Banner tone={tone === 'bad' ? 'bad' : 'brand'} icon={tone === 'bad' ? 'alert' : null} action={action}>{message}</Banner></View>;
 }
+
+/** The "verify your email" step for an account whose e-mailed code has not been entered yet (XAPP-0010). */
+export const verifyEmailHref = (email: string): Href => ({ pathname: '/(auth)/verify-email', params: { email } }) as never;
+/** Sign in, with the e-mail filled in. */
+export const loginHref = (email?: string): Href => ({ pathname: '/(auth)/login', params: email ? { email } : {} }) as never;
+/** Reset your password, with the e-mail filled in. The e-mailed link also activates an account whose code was never entered. */
+export const forgotPasswordHref = (email?: string): Href => ({ pathname: '/(auth)/forgot-password', params: email ? { email } : {} }) as never;
 
 export const EMAIL = /^\S+@\S+\.\S+$/;
 export const validEmail = (value: string) => EMAIL.test(value.trim()) && value.trim().length <= 254;

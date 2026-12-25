@@ -6,6 +6,8 @@ import { discardPickedFile } from './picked-files';
 import { SCAN_WAIT_DELAYS_MS, fileProblem, findSubmission, scanStep } from './document-flow.mjs';
 
 export type ProviderUploadContext = 'VENDOR_PORTFOLIO' | 'VERIFICATION_DOCUMENT';
+/** Every kind of file the partner app uploads: its business files, and a quote's PDF (whose context is the quote). */
+export type MediaUploadContext = ProviderUploadContext | 'QUOTATION_DOCUMENT';
 export type PickedProviderFile = {uri:string;name:string;size?:number|null;mimeType?:string|null};
 export type ProviderMediaRecord = {
   id:string;context:string;state:string;attached:boolean;public:boolean;
@@ -15,7 +17,7 @@ type MediaStart = ProviderMediaRecord & {created:boolean};
 const storedStates=new Set(['AVAILABLE','QUARANTINED','SCANNING']);
 
 export async function uploadProviderMedia(
-  providerId:string, context:ProviderUploadContext,file:PickedProviderFile,signal?:AbortSignal,
+  contextId:string, context:MediaUploadContext,file:PickedProviderFile,signal?:AbortSignal,
 ):Promise<ProviderMediaRecord>{
   if(!file.uri || !file.name.trim() || file.name.length>255)throw new Error('Choose a file with a valid name.');
   if(signal?.aborted)throw new Error('Upload cancelled.');
@@ -30,7 +32,7 @@ export async function uploadProviderMedia(
   const permitted=validatePickedMediaFile(policy,context,{...file,size});
   if(!permitted.ok)throw new Error(permitted.message);
   const {data:initiated}=await api.post<MediaStart>('/media/uploads',{
-    context,contextId:providerId,fileName:file.name.trim(),
+    context,contextId,fileName:file.name.trim(),
     contentType:file.mimeType!.toLowerCase(),sizeBytes:size,
   },{signal});
   if(!initiated?.id || initiated.state!=='UPLOADING')throw new Error('Keystone could not initialize this upload.');
@@ -43,7 +45,7 @@ export async function uploadProviderMedia(
     method:'PUT',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/octet-stream'},
     body:nativeFile,signal,
   });
-  if(!response.ok)throw new Error(`Keystone could not receive this file (HTTP ${response.status}). Check the file and retry with a new upload.`);
+  if(!response.ok)throw new Error(receiveProblem(response.status,context==='VENDOR_PORTFOLIO'?'photo':context==='QUOTATION_DOCUMENT'?'PDF':'document'));
   const {data:received}=await api.get<ProviderMediaRecord>(`/media/${encodeURIComponent(initiated.id)}/status`,{signal});
   if(!received?.id || received.id!==initiated.id || !storedStates.has(received.state))
     throw new Error('Keystone has not confirmed the file was stored. Check its status before retrying.');
@@ -59,6 +61,19 @@ export async function uploadProviderMedia(
   // Keystone holds the file now, and Try again resumes from the stored copy: the one on the phone is no longer needed.
   discardPickedFile(file.uri);
   return received;
+}
+
+/**
+ * What to tell the partner when Keystone did not take the file's bytes. Only a refusal about the file itself asks them to change the
+ * file; a storage outage on Keystone's side says so, so nobody re-picks or edits a photo that was fine.
+ */
+export function receiveProblem(status:number,kind:'photo'|'PDF'|'document'='photo'){
+  const noun=kind==='photo'?'photo':kind==='PDF'?'PDF':'document';
+  if(status===413)return `This ${noun} is too large. Choose a smaller one.`;
+  if(status===415||status===422)return kind==='PDF'?'Keystone could not read this file. Choose a PDF.':kind==='photo'?'Keystone could not read this file. Choose a JPEG, PNG or WebP photo.':'Keystone could not read this file. Choose a PDF, JPEG, PNG or WebP file.';
+  if(status===503||status===502||status===504)return `Keystone\u2019s ${kind==='photo'?'photo':'file'} storage isn\u2019t reachable right now. Your ${noun} is fine: tap Try again in a few minutes.`;
+  if(status===401)return 'Your session expired. Sign in again before uploading.';
+  return `Keystone could not receive this file (error ${status}). Tap Try again.`;
 }
 
 export async function getProviderMediaStatus(id:string,signal?:AbortSignal){

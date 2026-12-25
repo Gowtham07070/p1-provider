@@ -28,10 +28,10 @@ test('Android uses one splash on every version, in the app\'s own background col
   assert.match(styles, /windowSplashScreenAnimatedIcon">@drawable\/splashscreen_logo/);
   assert.match(styles, /postSplashScreenTheme">@style\/AppTheme/);
   assert.doesNotMatch(styles, /windowBackground">@drawable\/splashscreen_logo/);
-  assert.match(light, /splashscreen_background">#F4FAF9/);
-  assert.match(dark, /splashscreen_background">#0F1D1E/);
+  assert.match(light, /splashscreen_background">#FFFFFF/);
+  assert.match(dark, /splashscreen_background">#000000/);
   assert.match(activity, /SplashScreenManager\.registerOnActivity\(this\)/);
   assert.doesNotMatch(activity, /^\s*setTheme\(R\.style\.AppTheme\)/m);
   const splash = JSON.parse(appJson).expo.plugins.find(p => Array.isArray(p) && p[0] === 'expo-splash-screen')[1];
-  assert.deepEqual([splash.backgroundColor, splash.dark.backgroundColor], ['#F4FAF9', '#0F1D1E']);
+  assert.deepEqual([splash.backgroundColor, splash.dark.backgroundColor], ['#FFFFFF', '#000000']);
 });

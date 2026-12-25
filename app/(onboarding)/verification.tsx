@@ -1,20 +1,23 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Empty, ErrorState, Loading, ScreenHeader, StatusBadge } from '@/components/common/UI';
-import { spacing, useTheme } from '@/constants/theme';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { RefreshControl, View } from 'react-native';
 import { useAuth } from '@/providers/AuthProvider';
 import { friendlyError } from '@/services/api';
 import { providerProfile } from '@/services/provider-profile';
 import { providerVerification, type VerificationDocument } from '@/services/provider-verification';
-import { verificationView } from '@/services/provider-readiness.mjs';
+import { businessDocumentMissing } from '@/services/business-details.mjs';
 import { VERIFICATION_DOCUMENT_TYPES, documentTypeLabel } from '@/services/document-flow.mjs';
+import { Banner, Button, Cell, Group, Loadable, LoadError, Screen, SectionHeading, Skeleton, StateView, Tag, shortDate, useTokens, type Tone } from '@/ui';
 
+/**
+ * Verification and visibility: whether customers can find the business, where Keystone's check of its documents stands, and each
+ * document sent. Built from the same parts as the other setup screens (back bar, grouped rows, plain-word tags, one footer action).
+ */
 export default function VerificationStatusScreen(){
-  const {colors}=useTheme();
+  const t=useTokens();
   const {user}=useAuth();
   const [records,setRecords]=useState<VerificationDocument[]>([]);
+  const [years,setYears]=useState<number|null>(null);
   const [listed,setListed]=useState(false);
   const [listingError,setListingError]=useState('');
   const [error,setError]=useState('');
@@ -26,7 +29,7 @@ export default function VerificationStatusScreen(){
   useFocusEffect(useCallback(()=>{
     const abort=new AbortController(),owner=user?.id;
     setError('');setListingError('');setLoading(true);
-    if(!owner){setLoading(false);setError('Sign in as a provider to view document status.');return()=>abort.abort()}
+    if(!owner){setLoading(false);setError('Sign in to see your documents.');return()=>abort.abort()}
     void (async()=>{
       try{
         const self=await providerProfile.mine(abort.signal);
@@ -36,9 +39,10 @@ export default function VerificationStatusScreen(){
         ]);
         if(abort.signal.aborted||ownerRef.current!==owner)return;
         if(documents.status==='rejected')throw documents.reason;
-        setRecords(documents.value);
+        setRecords(documents.value);setYears(self.yearsInBusiness??null);
+        // Fail closed: if visibility can't be checked, never show the business as visible.
         if(published.status==='fulfilled')setListed(published.value);
-        else{setListed(false);setListingError('Public listing could not be checked. Do not assume that your business is published.')}
+        else{setListed(false);setListingError("Couldn't check this. Pull down to try again.")}
       }catch(cause){
         if(!abort.signal.aborted&&ownerRef.current===owner)setError(friendlyError(cause));
       }finally{
@@ -48,42 +52,84 @@ export default function VerificationStatusScreen(){
     return()=>abort.abort();
   },[user?.id,reload]));
   const refresh=()=>{setRefreshing(true);setReload(v=>v+1)};
+  const upload=()=>router.push({pathname:'/(onboarding)/media',params:{purpose:'verification'}} as never);
   const replace=(documentType:string)=>router.push({pathname:'/(onboarding)/media',params:{purpose:'verification',documentType}} as never);
-  const state=verificationView(records,listed);
-  return <SafeAreaView edges={['top']} style={[styles.safe,{backgroundColor:colors.background}]}>
-    <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary}/>}>
-      <Button title="‹ Back to onboarding" tone="outline" onPress={()=>router.back()}/>
-      <ScreenHeader title="Verification & visibility" detail="Review staff decisions on the evidence submitted by your business."/>
-      {loading?<Loading label="Checking verification records…"/>:error?<ErrorState message={error} onRetry={refresh}/>:<>
-        <Card>
-          <Text style={[styles.heading,{color:colors.text}]}>Marketplace visibility</Text>
-          <StatusBadge status={listed?'PUBLICLY LISTED':'NOT CONFIRMED PUBLIC'}/>
-          <Text style={[styles.body,{color:colors.secondary}]}>{listed?'Your public provider profile is accessible to customers.':'Your provider profile is not confirmed publicly discoverable. Staff review and publication are separate from uploading documents.'}</Text>
-          {listingError?<Text accessibilityRole="alert" style={{color:colors.warning}}>{listingError}</Text>:null}
-          <Text style={[styles.heading,{color:colors.text}]}>Latest verification evidence</Text>
-          <StatusBadge status={state.label}/>
-          <Text style={[styles.body,{color:colors.secondary}]}>{state.detail}</Text>
-        </Card>
-        <Text style={[styles.heading,{color:colors.text}]}>Submitted documents</Text>
-        {records.length?records.map(record=><Card key={record.id}>
-          <Text style={[styles.doc,{color:colors.text}]}>{documentTypeLabel(record.documentType)}</Text>
-          <StatusBadge status={record.status}/>
-          {record.submittedAt?<Text style={{color:colors.secondary}}>Submitted {new Date(record.submittedAt).toLocaleDateString('en-IN')}</Text>:null}
-          {record.reviewedAt?<Text style={{color:colors.secondary}}>Reviewed {new Date(record.reviewedAt).toLocaleDateString('en-IN')}</Text>:null}
-          {record.notes?<Text style={[styles.body,{color:colors.secondary}]}>Your submitted note: {record.notes}</Text>:null}
-          {record.status!=='VERIFIED'&&VERIFICATION_DOCUMENT_TYPES.includes(record.documentType)
-            ?<Button title="Replace this document" tone="outline" onPress={()=>replace(record.documentType)}/>:null}
-        </Card>):<Empty title="No verification documents" detail="Submit your business evidence for staff review. Publication is not automatic."/>}
-      </>}
-      <Button title="Upload a document" onPress={()=>router.push({pathname:'/(onboarding)/media',params:{purpose:'verification'}} as never)}/>
-      <Button title="Edit business details" tone="outline" onPress={()=>router.push('/(onboarding)/business' as never)}/>
-      <Button title="Set business location" tone="outline" onPress={()=>router.push('/(onboarding)/location' as never)}/>
-      <Button title="Manage services & coverage" tone="outline" onPress={()=>router.push('/(onboarding)/services' as never)}/>
-      <Text style={[styles.body,{color:colors.secondary}]}>Only Keystone staff can approve verification and publication. Document statuses do not imply a booking or payment capability.</Text>
-    </ScrollView>
-  </SafeAreaView>;
+  const check=checkRow(records,listed);
+
+  return (
+    <Screen
+      header={{kind:'back',backLabel:'Back',title:'Verification and visibility',sub:'We check your documents, then show you to customers.'}}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={t.link} colors={[t.link]}/>}
+      footer={error?undefined:<Button label="Upload a document" icon="upload" onPress={upload}/>}
+    >
+      {error?<LoadError title="Your documents didn’t load" error={error} onRetry={refresh}/>
+      :<Loadable loading={loading} skeleton={<VerificationSkeleton/>}>{()=><>
+        <SectionHeading title="Can customers find you?" first/>
+        <Group>
+          {listed
+            ?<Cell icon="eye" tone="ok" title="Yes, you're visible" sub="Customers can find and book you." trailing={<Tag label="Live" tone="ok" icon="check"/>}/>
+            :<Cell icon="eye" tone="warn" title="Not yet" sub="You'll be visible after approval." trailing={<Tag label="Hidden"/>}/>}
+        </Group>
+        {listingError?<View style={{marginTop:12}}><Banner tone="warn" icon="alert">{listingError}</Banner></View>:null}
+
+        <SectionHeading title="Verification"/>
+        <Group>
+          <Cell icon="shield" tone={check.tone} title={check.title} sub={check.sub} trailing={check.tag}/>
+        </Group>
+
+        {businessDocumentMissing(years,records)?<View style={{marginTop:12}}><Banner tone="warn" icon="doc" title="Business document required">You have {years} years of experience. Upload your business registration or GST certificate.</Banner></View>:null}
+
+        <SectionHeading title="Your documents" trailing={records.length?String(records.length):undefined}/>
+        {records.length?<Group>
+          {records.map(record=>{
+            const label=documentTypeLabel(record.documentType);
+            const status=documentStatus(record.status);
+            const canReplace=record.status!=='VERIFIED'&&VERIFICATION_DOCUMENT_TYPES.includes(record.documentType);
+            return <Cell key={record.id} icon="doc" tone={status.tone} title={label} sub={documentSub(record,canReplace)}
+              trailing={<Tag label={status.label} tone={status.tone}/>}
+              onPress={canReplace?()=>replace(record.documentType):undefined}
+              accessibilityLabel={canReplace?`Replace this document: ${label}, ${status.label}`:`${label}, ${status.label}`}/>;
+          })}
+        </Group>
+        :<StateView icon="doc" title="No documents yet" body="Upload your business registration or GST certificate."/>}
+
+      </>}</Loadable>}
+    </Screen>
+  );
 }
-const styles=StyleSheet.create({
- safe:{flex:1},content:{padding:spacing.lg,paddingBottom:spacing.xxl,gap:spacing.lg},
- heading:{fontSize:18,fontWeight:'800'},doc:{fontSize:16,fontWeight:'800'},body:{fontSize:14,lineHeight:21},
-});
+
+/** Keystone's document statuses in a partner's words, always with a matching colour. */
+function documentStatus(raw:string):{label:string;tone:Tone}{
+  const status=String(raw||'').toUpperCase();
+  if(status==='VERIFIED'||status==='APPROVED')return {label:'Approved',tone:'ok'};
+  if(status==='REJECTED'||status==='DECLINED')return {label:'Fix',tone:'bad'};
+  if(status==='PENDING'||status==='IN_REVIEW'||status==='SUBMITTED')return {label:'In review',tone:'warn'};
+  return {label:status?status.charAt(0)+status.slice(1).toLowerCase().replaceAll('_',' '):'Unknown',tone:'brand'};
+}
+
+/** The overall check as one short row: what's happening and, in a few words, what happens next. */
+function checkRow(records:VerificationDocument[],listed:boolean):{title:string;sub:string;tone:Tone;tag?:ReactNode}{
+  if(listed)return {title:'Verified',sub:'Your documents are approved.',tone:'ok',tag:<Tag label="Done" tone="ok" icon="check"/>};
+  if(!records.length)return {title:'Not started',sub:'Upload your documents to begin.',tone:'brand',tag:<Tag label="To do"/>};
+  if(records.some(r=>documentStatus(r.status).tone==='bad'))return {title:'Fix a document',sub:'Replace the one marked Fix.',tone:'bad',tag:<Tag label="Fix" tone="bad"/>};
+  if(records.some(r=>documentStatus(r.status).tone==='warn'))return {title:'In review',sub:"We're checking your documents.",tone:'warn',tag:<Tag label="In review" tone="warn"/>};
+  return {title:'Approved',sub:"We'll make you visible soon.",tone:'ok',tag:<Tag label="Approved" tone="ok"/>};
+}
+
+/** One short line: when it was sent, and "Tap to replace" when it was rejected. */
+function documentSub(record:VerificationDocument,canReplace:boolean){
+  if(canReplace&&documentStatus(record.status).tone==='bad')return 'Rejected · Tap to replace';
+  return record.submittedAt?`Sent ${shortDate(record.submittedAt)}`:undefined;
+}
+
+/** The screen's shape while it loads: three headed groups, so nothing jumps when the rows arrive. */
+function VerificationSkeleton(){
+  return (
+    <View accessibilityLabel="Loading your documents" style={{gap:12,marginTop:4}}>
+      {[1,1,2].map((rows,i)=><View key={i} style={{gap:10,marginTop:i?12:0}}>
+        <Skeleton width="45%" height={20} radius={8}/>
+        <Skeleton height={rows*64} radius={18}/>
+      </View>)}
+    </View>
+  );
+}

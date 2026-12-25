@@ -1,4 +1,396 @@
-import { router,useLocalSearchParams } from 'expo-router';import { useEffect,useRef,useState } from 'react';import { Alert,BackHandler,Pressable,ScrollView,StyleSheet,Text,View } from 'react-native';import { SafeAreaView } from 'react-native-safe-area-context';import { Button,ErrorState,Loading,ScreenHeader } from '@/components/common/UI';import { FormField,FormSection } from '@/components/commerce/CommerceUI';import { radius,spacing,useTheme } from '@/constants/theme';import { friendlyError } from '@/services/api';import { inquiries,quotations } from '@/services/client';import type { Inquiry,Quotation,QuotationItem,QuotationPayload } from '@/services/types';
-type DraftItem=Pick<QuotationItem,'title'|'quantity'|'unitPrice'>;
-export default function QuotationForm(){const {inquiryId,revisionOf}=useLocalSearchParams<{inquiryId:string;revisionOf?:string}>();const {colors}=useTheme();const [inquiry,setInquiry]=useState<Inquiry>();const [source,setSource]=useState<Quotation>();const [items,setItems]=useState<DraftItem[]>([{title:'',quantity:1,unitPrice:''}]);const [validUntil,setValidUntil]=useState('');const [tax,setTax]=useState('');const [discount,setDiscount]=useState('');const [inclusions,setInclusions]=useState('');const [exclusions,setExclusions]=useState('');const [paymentTerms,setPaymentTerms]=useState('');const [cancellationTerms,setCancellationTerms]=useState('');const [error,setError]=useState('');const [loading,setLoading]=useState(true);const submitting=useRef(false);useEffect(()=>{const controller=new AbortController();Promise.all([inquiries.get(inquiryId,{signal:controller.signal}),revisionOf?quotations.get(revisionOf,{signal:controller.signal}):Promise.resolve(undefined)]).then(([nextInquiry,nextQuote])=>{if(controller.signal.aborted)return;setInquiry(nextInquiry);if(nextQuote){setSource(nextQuote);setItems(nextQuote.items.map(({title,quantity,unitPrice})=>({title,quantity,unitPrice})));setValidUntil(nextQuote.validUntil.slice(0,10));setTax(nextQuote.taxAmount);setDiscount(nextQuote.discountAmount);setInclusions(nextQuote.inclusions||'');setExclusions(nextQuote.exclusions||'');setPaymentTerms(nextQuote.paymentTerms||'');setCancellationTerms(nextQuote.cancellationTerms||'')}}).catch((e)=>{if(!controller.signal.aborted)setError(friendlyError(e))}).finally(()=>{if(!controller.signal.aborted)setLoading(false)});return()=>controller.abort()},[inquiryId,revisionOf]);const dirty=items.some((item)=>item.title||item.unitPrice)||!!validUntil||!!tax||!!discount||!!inclusions||!!exclusions||!!paymentTerms||!!cancellationTerms;const confirmExit=()=>{if(!dirty){router.back();return}Alert.alert('Discard quotation draft?','Your unsaved changes will be lost.',[{text:'Keep editing',style:'cancel'},{text:'Discard',style:'destructive',onPress:()=>router.back()}])};useEffect(()=>{const subscription=BackHandler.addEventListener('hardwareBackPress',()=>{if(!dirty)return false;confirmExit();return true});return()=>subscription.remove()},[dirty]);const update=(index:number,patch:Partial<DraftItem>)=>setItems((current)=>current.map((item,i)=>i===index?{...item,...patch}:item));const submit=async()=>{if(submitting.current)return;const clean=items.map((item)=>({...item,title:item.title.trim(),unitPrice:item.unitPrice.trim()}));if(!validUntil||new Date(`${validUntil}T23:59:59.000Z`)<=new Date())return setError('Enter a future valid-until date in YYYY-MM-DD format.');if(!clean.length||clean.some((item)=>!item.title||!item.unitPrice||item.quantity<1||Number(item.unitPrice)<0))return setError('Every item needs a title, quantity of at least 1, and a valid non-negative unit price.');const body:QuotationPayload={validUntil:`${validUntil}T23:59:59.000Z`,currency:'INR',items:clean,...(tax.trim()?{taxAmount:tax.trim()}:{}),...(discount.trim()?{discountAmount:discount.trim()}:{}),...(inclusions.trim()?{inclusions:inclusions.trim()}:{}),...(exclusions.trim()?{exclusions:exclusions.trim()}:{}),...(paymentTerms.trim()?{paymentTerms:paymentTerms.trim()}:{}),...(cancellationTerms.trim()?{cancellationTerms:cancellationTerms.trim()}: {})};submitting.current=true;setError('');try{const quote=revisionOf?await quotations.revise(revisionOf,body):await quotations.create(inquiryId,body);router.replace(`/quotations/${quote.id}` as never)}catch(e){setError(friendlyError(e))}finally{submitting.current=false}};if(loading)return <Loading variant="form" label={revisionOf?'Loading quotation revision…':'Preparing quotation…'}/>;if(!inquiry)return <ErrorState message={error||'This enquiry is unavailable.'} onRetry={()=>router.back()}/>;return <SafeAreaView style={[s.safe,{backgroundColor:colors.background}]} edges={['top']}><ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled"><Text accessibilityRole="button" onPress={confirmExit} style={[s.back,{color:colors.primary}]}>‹  Cancel</Text><ScreenHeader title={source?`Revise quotation v${source.version}`:'Create quotation'} detail={`${inquiry.category?.name||'Event enquiry'} · ${inquiry.city}. Keystone calculates and returns all financial totals.`}/><FormSection title="Services and pricing">{items.map((item,index)=><View key={index} style={[s.item,{borderColor:colors.border,backgroundColor:colors.surface}]}><FormField label={`Service ${index+1}`} value={item.title} onChangeText={(value)=>update(index,{title:value})} placeholder="Service title"/><View style={s.itemRow}><View style={{flex:1}}><FormField label="Quantity" value={String(item.quantity)} onChangeText={(value)=>update(index,{quantity:Number(value.replace(/\D/g,''))||0})} keyboardType="number-pad"/></View><View style={{flex:2}}><FormField label="Unit price (INR)" value={item.unitPrice} onChangeText={(value)=>update(index,{unitPrice:value})} keyboardType="decimal-pad"/></View></View>{items.length>1?<Pressable accessibilityRole="button" onPress={()=>setItems((current)=>current.filter((_,i)=>i!==index))}><Text style={{color:colors.danger,fontWeight:'800'}}>Remove item</Text></Pressable>:null}</View>)}<Button title="Add service item" tone="outline" onPress={()=>setItems((current)=>[...current,{title:'',quantity:1,unitPrice:''}])}/></FormSection><FormSection title="Validity and adjustments"><FormField label="Valid until" value={validUntil} onChangeText={setValidUntil} placeholder="YYYY-MM-DD"/><FormField label="Tax amount (optional)" value={tax} onChangeText={setTax} keyboardType="decimal-pad"/><FormField label="Discount amount (optional)" value={discount} onChangeText={setDiscount} keyboardType="decimal-pad"/><Text style={{color:colors.secondary,lineHeight:20}}>No client-calculated total is submitted. Subtotal and total are calculated by Keystone after submission.</Text></FormSection><FormSection title="Terms"><FormField label="Inclusions" value={inclusions} onChangeText={setInclusions} multiline style={s.multiline}/><FormField label="Exclusions" value={exclusions} onChangeText={setExclusions} multiline style={s.multiline}/><FormField label="Payment terms" value={paymentTerms} onChangeText={setPaymentTerms} multiline style={s.multiline}/><FormField label="Cancellation terms" value={cancellationTerms} onChangeText={setCancellationTerms} multiline style={s.multiline}/></FormSection>{error?<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>:null}<Button title={source?'Create revision':'Save draft quotation'} onPress={()=>Alert.alert(source?'Create quotation revision?':'Save draft quotation?',source?'A new immutable quotation version will be created.':'Keystone will calculate the financial totals and save this as a draft.',[{text:'Cancel',style:'cancel'},{text:'Continue',onPress:()=>void submit()}])}/></ScrollView></SafeAreaView>}
-const s=StyleSheet.create({safe:{flex:1},content:{padding:spacing.lg,gap:spacing.xl},back:{minHeight:44,textAlignVertical:'center',fontWeight:'800'},item:{padding:spacing.md,borderWidth:1,borderRadius:radius.md,gap:spacing.md},itemRow:{flexDirection:'row',gap:spacing.md},multiline:{minHeight:84,textAlignVertical:'top',paddingTop:spacing.md}})
+import * as DocumentPicker from 'expo-document-picker';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Loading } from '@/components/common/UI';
+import { friendlyError } from '@/services/api';
+import { inquiries, quotations } from '@/services/client';
+import type { PickedProviderFile } from '@/services/provider-media';
+import { quoteDocuments, type QuoteDocument, type QuoteUploadStep } from '@/services/quote-documents';
+import {
+  DEFAULT_VALIDITY_DAYS, MAX_ITEMS, VALIDITY_PRESETS, cleanAmount, dayLabel, estimate, fileSize, isPdfQuote, presetFor, quotePayload, quoteProblem,
+  validUntilIn, type QuoteMode,
+} from '@/services/quote-form.mjs';
+import { leadTitle } from '@/services/tab-view.mjs';
+import type { Inquiry, Quotation } from '@/services/types';
+import { Banner, Button, Cell, Chip, ChipRow, Field, Group, Icon, LoadError, Screen, SectionHeading, Segmented, inr, type, useTokens } from '@/ui';
+
+type Line = { key: number; title: string; quantity: number; unitPrice: string };
+type Step = 'saving' | QuoteUploadStep | 'sending';
+
+// Upload PDF comes first and is chosen by default: most partners already have their own quotation document.
+const MODES = [{ value: 'pdf', label: 'Upload PDF' }, { value: 'items', label: 'Enter details' }] as const;
+const PAYMENT_SHORTCUTS = ['50% advance, balance on the event day', '30% advance, balance on the event day', 'Full payment before the event'];
+const STEP_LABEL: Record<Step, string> = { saving: 'Saving…', uploading: 'Uploading PDF…', checking: 'Checking PDF…', attaching: 'Attaching PDF…', sending: 'Sending…' };
+let nextKey = 1;
+const blankLine = (): Line => ({ key: nextKey++, title: '', quantity: 1, unitPrice: '' });
+
+/**
+ * Create or revise a quote (v2). Two ways to quote: enter priced items, or upload your own PDF with the total the customer pays.
+ * "Send to customer" saves the quote, uploads and attaches the PDF, and sends it, in one go; "Save as draft" keeps it to finish later.
+ * Keystone calculates the final totals itself: the app only shows an estimate while typing.
+ */
+export default function QuotationForm() {
+  const { inquiryId, revisionOf } = useLocalSearchParams<{ inquiryId: string; revisionOf?: string }>();
+  const t = useTokens();
+  const [inquiry, setInquiry] = useState<Inquiry>();
+  const [source, setSource] = useState<Quotation>();
+  const [attached, setAttached] = useState<QuoteDocument[]>([]);
+  const [mode, setMode] = useState<QuoteMode>('pdf');
+  const [items, setItems] = useState<Line[]>(() => [blankLine()]);
+  const [total, setTotal] = useState('');
+  const [validUntil, setValidUntil] = useState(() => validUntilIn(DEFAULT_VALIDITY_DAYS));
+  const [customDate, setCustomDate] = useState(false);
+  const [tax, setTax] = useState('');
+  const [discount, setDiscount] = useState('');
+  const [showAdjust, setShowAdjust] = useState(false);
+  const [inclusions, setInclusions] = useState('');
+  const [exclusions, setExclusions] = useState('');
+  const [paymentTerms, setPaymentTerms] = useState('');
+  const [cancellationTerms, setCancellationTerms] = useState('');
+  const [showTerms, setShowTerms] = useState(false);
+  const [pdf, setPdf] = useState<(PickedProviderFile & { size?: number | null }) | null>(null);
+  const [step, setStep] = useState<Step | null>(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [reload, setReload] = useState(0);
+  const [touched, setTouched] = useState(false);
+  const submitting = useRef(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all([
+      inquiries.get(inquiryId, { signal: controller.signal }),
+      revisionOf ? quotations.get(revisionOf, { signal: controller.signal }) : Promise.resolve(undefined),
+      revisionOf ? quoteDocuments.list(revisionOf, controller.signal).catch(() => []) : Promise.resolve([]),
+    ]).then(([nextInquiry, quote, docs]) => {
+      if (controller.signal.aborted) return;
+      setInquiry(nextInquiry);
+      setAttached(docs);
+      // A whole event (an event manager request): start with one line per service, ready for prices.
+      if (!quote && nextInquiry.groupRole === 'MANAGER' && nextInquiry.bundle?.length) {
+        setMode('items');
+        setItems(nextInquiry.bundle.map(service => ({ key: nextKey++, title: service.title, quantity: 1, unitPrice: '' })));
+        return;
+      }
+      if (!quote) return;
+      // A revision starts from the current version, in the same way it was made.
+      setSource(quote);
+      const fromPdf = isPdfQuote(quote);
+      setMode(fromPdf ? 'pdf' : 'items');
+      if (fromPdf) setTotal(cleanAmount(quote.items[0]?.unitPrice));
+      else setItems(quote.items.map(item => ({ key: nextKey++, title: item.title, quantity: item.quantity, unitPrice: cleanAmount(item.unitPrice) })));
+      const day = quote.validUntil.slice(0, 10);
+      const future = day > validUntilIn(0);
+      setValidUntil(future ? day : validUntilIn(DEFAULT_VALIDITY_DAYS));
+      setCustomDate(future && presetFor(day) === null);
+      if (Number(quote.taxAmount) > 0) setTax(cleanAmount(quote.taxAmount));
+      if (Number(quote.discountAmount) > 0) setDiscount(cleanAmount(quote.discountAmount));
+      setShowAdjust(Number(quote.taxAmount) > 0 || Number(quote.discountAmount) > 0);
+      setInclusions(quote.inclusions || ''); setExclusions(quote.exclusions || '');
+      setPaymentTerms(quote.paymentTerms || ''); setCancellationTerms(quote.cancellationTerms || '');
+      setShowTerms(!!(quote.exclusions || quote.paymentTerms || quote.cancellationTerms || (!fromPdf && quote.inclusions)));
+    }).catch((e) => { if (!controller.signal.aborted) setError(friendlyError(e)); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [inquiryId,revisionOf,reload]);
+
+  const dirty = touched || !!pdf;
+  const busy = step !== null;
+  const confirmExit = () => {
+    if (!dirty || busy) { if (!busy) router.back(); return; }
+    Alert.alert('Discard this quote?', 'What you entered will be lost.', [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: () => router.back() },
+    ]);
+  };
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { if (!dirty && !busy) return false; confirmExit(); return true; });
+    return () => subscription.remove();
+  }, [dirty, busy]);
+
+  const edit = <T,>(set: (value: T) => void) => (value: T) => { set(value); setTouched(true); if (error) setError(''); };
+  const update = (key: number, patch: Partial<Line>) => { setItems(current => current.map(item => item.key === key ? { ...item, ...patch } : item)); setTouched(true); if (error) setError(''); };
+  const totals = useMemo(() => estimate(items, tax, discount), [items, tax, discount]);
+  const hasPdf = !!pdf || attached.length > 0;
+  const form = { mode, items, total, validUntil, tax, discount, hasPdf, inclusions, exclusions, paymentTerms, cancellationTerms };
+  const problem = quoteProblem(form);
+
+  const pickPdf = async () => {
+    try {
+      const chosen = await DocumentPicker.getDocumentAsync({ type: ['application/pdf'], copyToCacheDirectory: true, multiple: false });
+      if (chosen.canceled) return;
+      const asset = chosen.assets[0];
+      if (!asset?.uri || !asset.name) return;
+      if (asset.mimeType && asset.mimeType !== 'application/pdf') { setError('Choose a PDF file.'); return; }
+      if (asset.size && asset.size > 10 * 1024 * 1024) { setError('This PDF is larger than 10 MB. Choose a smaller one.'); return; }
+      setPdf({ uri: asset.uri, name: asset.name, size: asset.size, mimeType: asset.mimeType || 'application/pdf' });
+      setTouched(true); setError('');
+    } catch (cause) { setError(friendlyError(cause)); }
+  };
+
+  const submit = async (send: boolean) => {
+    if (submitting.current) return;
+    submitting.current = true; setError('');
+    let quoteId: string | null = null;
+    try {
+      setStep('saving');
+      const body = quotePayload(form);
+      const quote = revisionOf ? await quotations.revise(revisionOf, body) : await quotations.create(inquiryId, body);
+      quoteId = quote.id;
+      if (pdf) {
+        await quoteDocuments.upload(quote.id, pdf, setStep);
+        // A new PDF replaces the one the quote had: the customer sees only the current document.
+        await Promise.all(attached.map(doc => quoteDocuments.remove(doc.id).catch(() => undefined)));
+      }
+      if (send) { setStep('sending'); await quotations.send(quote.id); }
+      router.replace(`/quotations/${quote.id}` as never);
+    } catch (cause) {
+      if (!quoteId) { setError(friendlyError(cause)); return; }
+      // The quote is saved; only a later step failed. Open it, where the PDF can be added again and the quote sent.
+      const id = quoteId;
+      Alert.alert('Your quote is saved as a draft', `${friendlyError(cause)}\n\nOpen the quote to ${pdf ? 'add the PDF again and ' : ''}send it.`, [
+        { text: 'Open quote', onPress: () => router.replace(`/quotations/${id}` as never) },
+      ], { cancelable: false });
+    } finally { submitting.current = false; setStep(null); }
+  };
+
+  const confirm = (send: boolean) => {
+    if (problem) { setError(problem); return; }
+    const what = mode === 'pdf' ? `${inr(total)} with your PDF` : `about ${inr(totals.total)}`;
+    Alert.alert(
+      send ? 'Send this quote to the customer?' : 'Save as a draft?',
+      send ? `The customer can see it, ${what}, right away. Keystone will calculate the final total.` : 'Only you can see a draft. Keystone will calculate the final total; send it when you’re ready.',
+      [{ text: 'Cancel', style: 'cancel' }, { text: send ? 'Send' : 'Save draft', onPress: () => void submit(send) }],
+    );
+  };
+
+  if (loading) return <Loading variant="form" label={revisionOf ? 'Loading your quote…' : 'Preparing your quote…'} />;
+  if (!inquiry) return (
+    <Screen header={{ kind: 'back', backLabel: 'Back' }}>
+      <LoadError title="This quote didn’t load" error={error} fallback="This enquiry is unavailable." onRetry={()=>{setError('');setLoading(true);setReload((n)=>n+1)}} />
+    </Screen>
+  );
+
+  const place = [inquiry.locality, inquiry.city].filter(Boolean).join(', ');
+  const preset = presetFor(validUntil);
+  const footer = (
+    <View style={{ gap: 10 }}>
+      {problem && !busy ? <Text accessibilityLiveRegion="polite" style={[type.sub, { color: t.secondary, textAlign: 'center' }]}>{problem}</Text> : null}
+      <Button label={step ? STEP_LABEL[step] : revisionOf ? 'Send revised quote' : 'Send to customer'} icon="send" busy={busy}
+        disabled={busy || !!problem} onPress={() => confirm(true)} />
+      <Button label="Save as draft" variant="ghost" size="sm" disabled={busy || !!problem} onPress={() => confirm(false)} />
+    </View>
+  );
+
+  return (
+    <Screen
+      header={{ kind: 'back', backLabel: 'Cancel', onBack: confirmExit, title: source ? `Revise quote · v${source.version + 1}` : 'New quote', sub: [leadTitle(inquiry), place].filter(Boolean).join(' · ') }}
+      footer={footer}
+    >
+      <Segmented options={MODES} value={mode} onChange={value => { setMode(value); setError(''); }} />
+      <Text style={[type.sub, styles.lead, { color: t.secondary }]}>
+        {mode === 'pdf' ? 'Already have a quotation? Upload it and enter its total. The customer opens your PDF in the app.' : 'Add what you’ll provide and its price. The total updates as you type.'}
+      </Text>
+
+      {error ? <View style={{ marginTop: 14 }}><Banner tone="bad" icon="alert">{error}</Banner></View> : null}
+
+      {mode === 'pdf' ? (
+        <>
+          <SectionHeading title="Your quotation PDF" />
+          <PdfPicker pdf={pdf} attached={attached} disabled={busy} onPick={pickPdf} onClear={() => setPdf(null)} />
+
+          <SectionHeading title="Total the customer pays" />
+          <Field label="Total amount" hideLabel prefix="₹" value={total} onChangeText={edit((v: string) => setTotal(cleanAmount(v)))} keyboardType="decimal-pad"
+            placeholder="0" editable={!busy} hint="Include tax. It must match the total on your PDF: the customer books and pays against this amount." />
+
+          <SectionHeading title="Summary for the customer" />
+          <Field label="Summary" hideLabel optional multiline lines={2} value={inclusions} onChangeText={edit(setInclusions)} editable={!busy} maxLength={2000}
+            placeholder="For example: candid photography, two photographers, 6 hours" hint="Optional. Shown next to the PDF, so the customer sees the key points at a glance." />
+        </>
+      ) : (
+        <>
+          <SectionHeading title={`Items (${items.length})`} />
+          <View style={{ gap: 10 }}>
+            {items.map((item, index) => (
+              <ItemCard key={item.key} item={item} index={index} canRemove={items.length > 1} disabled={busy}
+                onChange={patch => update(item.key, patch)} onRemove={() => { setItems(current => current.filter(row => row.key !== item.key)); setTouched(true); }} />
+            ))}
+          </View>
+          {items.length < MAX_ITEMS ? (
+            <View style={{ marginTop: 10 }}>
+              <Button label="Add another item" icon="plus" variant="secondary" size="sm" disabled={busy} onPress={() => { setItems(current => [...current, blankLine()]); setTouched(true); }} />
+            </View>
+          ) : null}
+
+          <View style={[styles.totals, { backgroundColor: t.surface, borderColor: t.edge }]}>
+            <TotalRow label="Subtotal" value={inr(totals.subtotal) || '₹0'} />
+            {showAdjust ? (
+              <>
+                <TotalRow label="Tax" value={tax ? `+ ${inr(tax)}` : '—'} />
+                <TotalRow label="Discount" value={discount ? `− ${inr(discount)}` : '—'} />
+              </>
+            ) : null}
+            <View style={[styles.rule, { backgroundColor: t.separator }]} />
+            <View style={styles.totalLine}>
+              <Text style={[type.bodyStrong, { color: t.ink }]}>Estimated total</Text>
+              <Text style={[styles.big, { color: t.ink }]}>{inr(totals.total) || '₹0'}</Text>
+            </View>
+            <Text style={[type.sub, { color: t.tertiary, marginTop: 4 }]}>Keystone confirms the final total when you save.</Text>
+          </View>
+
+          {showAdjust ? (
+            <View style={[styles.pair, { marginTop: 12 }]}>
+              <View style={{ flex: 1 }}><Field label="Tax" prefix="₹" optional value={tax} onChangeText={edit((v: string) => setTax(cleanAmount(v)))} keyboardType="decimal-pad" placeholder="0" editable={!busy} /></View>
+              <View style={{ flex: 1 }}><Field label="Discount" prefix="₹" optional value={discount} onChangeText={edit((v: string) => setDiscount(cleanAmount(v)))} keyboardType="decimal-pad" placeholder="0" editable={!busy} /></View>
+            </View>
+          ) : (
+            <Toggle label="Add tax or discount" onPress={() => setShowAdjust(true)} disabled={busy} />
+          )}
+        </>
+      )}
+
+      <SectionHeading title="Valid until" trailing={dayLabel(validUntil) || undefined} />
+      <ChipRow>
+        {VALIDITY_PRESETS.map(days => (
+          <Chip key={days} label={`${days} days`} selected={!customDate && preset === days} onPress={() => { setValidUntil(validUntilIn(days)); setCustomDate(false); setTouched(true); }} />
+        ))}
+        <Chip label="Pick a date" selected={customDate || preset === null} onPress={() => setCustomDate(true)} />
+      </ChipRow>
+      {customDate || preset === null ? (
+        <View style={{ marginTop: 10 }}>
+          <Field label="Date" hideLabel value={validUntil} onChangeText={edit((v: string) => setValidUntil(v.replace(/[^\d-]/g, '').slice(0, 10)))} placeholder="YYYY-MM-DD"
+            keyboardType="numbers-and-punctuation" editable={!busy} hint={dayLabel(validUntil) ? `Valid until ${dayLabel(validUntil)}` : 'Year, month and day, like 2027-01-31'} />
+        </View>
+      ) : null}
+
+      {mode === 'items' ? (
+        showTerms ? (
+          <>
+            <SectionHeading title="Terms" />
+            <View style={{ gap: 12 }}>
+              <Field label="What’s included" optional multiline lines={2} value={inclusions} onChangeText={edit(setInclusions)} editable={!busy} maxLength={2000} placeholder="Setup, transport, cleanup…" />
+              <Field label="Not included" optional multiline lines={2} value={exclusions} onChangeText={edit(setExclusions)} editable={!busy} maxLength={2000} placeholder="Venue charges, extra hours…" />
+              <View>
+                <Field label="Payment terms" optional multiline lines={2} value={paymentTerms} onChangeText={edit(setPaymentTerms)} editable={!busy} maxLength={2000} placeholder="How and when the customer pays" />
+                <View style={{ marginTop: 8 }}>
+                  <ChipRow>{PAYMENT_SHORTCUTS.map(text => <Chip key={text} label={text} selected={paymentTerms === text} onPress={() => { setPaymentTerms(text); setTouched(true); }} />)}</ChipRow>
+                </View>
+              </View>
+              <Field label="Cancellation terms" optional multiline lines={2} value={cancellationTerms} onChangeText={edit(setCancellationTerms)} editable={!busy} maxLength={2000} placeholder="What happens if the customer cancels" />
+            </View>
+          </>
+        ) : <Toggle label="Add terms: what’s included, payment, cancellation" onPress={() => setShowTerms(true)} disabled={busy} />
+      ) : null}
+
+      {mode === 'items' ? (
+        <>
+          <SectionHeading title="Attach a PDF" trailing="Optional" />
+          <PdfPicker pdf={pdf} attached={attached} disabled={busy} onPick={pickPdf} onClear={() => setPdf(null)} hint="A brochure, menu or your own quotation, for the customer to open." />
+        </>
+      ) : null}
+    </Screen>
+  );
+}
+
+/** One item: its name, then quantity (with − and +), unit price and the line's total. */
+function ItemCard({ item, index, canRemove, disabled, onChange, onRemove }: { item: Line; index: number; canRemove: boolean; disabled: boolean; onChange: (patch: Partial<Line>) => void; onRemove: () => void }) {
+  const t = useTokens();
+  const line = estimate([item]).subtotal;
+  return (
+    <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.edge }]}>
+      <View style={styles.cardTop}>
+        <Text style={[type.sub, { color: t.secondary, fontWeight: '700', flex: 1 }]}>Item {index + 1}</Text>
+        {canRemove ? (
+          <Pressable onPress={onRemove} disabled={disabled} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Remove item ${index + 1}`}>
+            <Icon name="x" size={18} color={t.tertiary} />
+          </Pressable>
+        ) : null}
+      </View>
+      <Field label={`Item ${index + 1} name`} hideLabel value={item.title} onChangeText={title => onChange({ title })} placeholder="For example: Stage decor with flowers" maxLength={200} editable={!disabled} />
+      <View style={[styles.pair, { marginTop: 10, alignItems: 'center' }]}>
+        <View style={[styles.qty, { borderColor: t.controlEdge }]}>
+          <Pressable onPress={() => onChange({ quantity: Math.max(1, item.quantity - 1) })} disabled={disabled || item.quantity <= 1} hitSlop={6} accessibilityRole="button" accessibilityLabel="One less" style={styles.qtyBtn}>
+            <Text style={[styles.qtySign, { color: item.quantity <= 1 ? t.tertiary : t.link }]}>−</Text>
+          </Pressable>
+          <Text accessibilityLabel={`Quantity ${item.quantity}`} style={[type.bodyStrong, styles.qtyValue, { color: t.ink }]}>{item.quantity}</Text>
+          <Pressable onPress={() => onChange({ quantity: Math.min(100000, item.quantity + 1) })} disabled={disabled} hitSlop={6} accessibilityRole="button" accessibilityLabel="One more" style={styles.qtyBtn}>
+            <Text style={[styles.qtySign, { color: t.link }]}>+</Text>
+          </Pressable>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Field label="Price each" hideLabel prefix="₹" value={item.unitPrice} onChangeText={value => onChange({ unitPrice: cleanAmount(value) })} keyboardType="decimal-pad" placeholder="Price each" editable={!disabled} />
+        </View>
+      </View>
+      {line > 0 && item.quantity > 1 ? <Text style={[type.sub, { color: t.secondary, marginTop: 8, textAlign: 'right' }]}>{item.quantity} × {inr(item.unitPrice)} = {inr(line)}</Text> : null}
+    </View>
+  );
+}
+
+/** The PDF: a dashed tile to choose one, or the chosen (or already attached) file with Change and Remove. */
+function PdfPicker({ pdf, attached, disabled, onPick, onClear, hint }: { pdf: (PickedProviderFile & { size?: number | null }) | null; attached: QuoteDocument[]; disabled: boolean; onPick: () => void; onClear: () => void; hint?: string }) {
+  const t = useTokens();
+  const current = attached[0];
+  if (pdf) return (
+    <Group>
+      <Cell icon="doc" title={pdf.name} sub={[fileSize(pdf.size ?? 0), 'Uploads when you save'].filter(Boolean).join(' · ')}
+        trailing={<View style={styles.pair}><Button label="Change" variant="ghost" size="sm" disabled={disabled} onPress={onPick} /><Button label="Remove" variant="ghost" size="sm" disabled={disabled} onPress={onClear} /></View>} />
+    </Group>
+  );
+  if (current) return (
+    <Group>
+      <Cell icon="doc" title={current.displayName || 'Quotation PDF'} sub={[fileSize(current.sizeBytes ?? 0), 'Attached'].filter(Boolean).join(' · ')}
+        trailing={<Button label="Replace" variant="ghost" size="sm" disabled={disabled} onPress={onPick} />} />
+    </Group>
+  );
+  return (
+    <Pressable onPress={onPick} disabled={disabled} accessibilityRole="button" accessibilityLabel="Choose a PDF">
+      {({ pressed }) => (
+        <View style={[styles.drop, { borderColor: t.controlEdge, backgroundColor: pressed ? t.press : t.surface }]}>
+          <View style={[styles.dropIcon, { backgroundColor: t.tint }]}><Icon name="upload" size={22} color={t.link} /></View>
+          <Text style={[type.bodyStrong, { color: t.ink, marginTop: 10 }]}>Choose a PDF</Text>
+          <Text style={[type.sub, { color: t.secondary, marginTop: 2, textAlign: 'center' }]}>{hint ?? 'Your quotation as a PDF, up to 10 MB'}</Text>
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
+function TotalRow({ label, value }: { label: string; value: string }) {
+  const t = useTokens();
+  return (
+    <View style={styles.totalLine}>
+      <Text style={[type.sub, { color: t.secondary }]}>{label}</Text>
+      <Text style={[type.sub, { color: t.ink, fontWeight: '600' }]}>{value}</Text>
+    </View>
+  );
+}
+
+/** A quiet "+ Add …" row that opens an optional section. */
+function Toggle({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
+  const t = useTokens();
+  return (
+    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" style={({ pressed }) => [styles.toggle, pressed && { opacity: 0.6 }]}>
+      <Icon name="plus" size={16} color={t.link} />
+      <Text style={[type.sub, { color: t.link, fontWeight: '700' }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  lead: { marginTop: 10, marginHorizontal: 2, lineHeight: 19 },
+  card: { borderWidth: 1, borderRadius: 16, padding: 12 },
+  cardTop: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
+  pair: { flexDirection: 'row', gap: 10 },
+  qty: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 12, height: 52 },
+  qtyBtn: { width: 40, height: 50, alignItems: 'center', justifyContent: 'center' },
+  qtySign: { fontSize: 22, fontWeight: '600' },
+  qtyValue: { minWidth: 28, textAlign: 'center' },
+  totals: { borderWidth: 1, borderRadius: 16, padding: 14, marginTop: 16, gap: 6 },
+  totalLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
+  rule: { height: StyleSheet.hairlineWidth, marginVertical: 4 },
+  big: { fontSize: 22, fontWeight: '800' },
+  toggle: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 12, marginTop: 6 },
+  drop: { borderWidth: 1.5, borderStyle: 'dashed', borderRadius: 16, paddingVertical: 22, paddingHorizontal: 16, alignItems: 'center' },
+  dropIcon: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+});

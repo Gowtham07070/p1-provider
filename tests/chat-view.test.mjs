@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { chatDay, chatRows, chatTitle, deliveryMark, initials, previewText } from '../services/chat-view.mjs';
+
+const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+const me = 'me', her = 'her';
+const now = new Date(2026, 11, 16, 18, 0);
+const at = (d, h, m = 0) => new Date(2026, 11, d, h, m).toISOString();
+
+test('a chat is titled by who it is with, and previews say "You:" for my own last message', () => {
+  const booking = { type: 'BOOKING_DIRECT', participants: [{ userId: me, name: 'Test Partner' }, { userId: her, name: 'Meera Iyer' }], lastMessage: { body: ' Hi  there ', senderId: me } };
+  assert.equal(chatTitle(booking, me), 'Meera Iyer');
+  assert.equal(chatTitle({ type: 'EVENT_COORDINATION' }, me), 'Event team');
+  assert.equal(chatTitle({ type: 'BOOKING_DIRECT', participants: [] }, me), 'Booking chat');
+  assert.equal(previewText(booking, me), 'You: Hi there');
+  assert.equal(previewText({ lastMessage: { body: 'Sure', senderId: her } }, me), 'Sure');
+  assert.equal(previewText({}, me), 'No messages yet');
+  assert.equal(initials('Meera Iyer'), 'MI');
+  assert.equal(initials('Keystone'), 'KE');
+});
+
+test('days read like WhatsApp', () => {
+  assert.equal(chatDay(at(16, 9), now), 'Today');
+  assert.equal(chatDay(at(15, 9), now), 'Yesterday');
+  assert.ok(chatDay(new Date(2026, 10, 2).toISOString(), now).includes('2026'));
+});
+
+test('bubbles group by sender within five minutes, and a day separator sits above each day', () => {
+  const newestFirst = [
+    { id: '4', senderId: me, type: 'TEXT', createdAt: at(16, 10, 3) },
+    { id: '3', senderId: me, type: 'TEXT', createdAt: at(16, 10, 1) },
+    { id: '2', senderId: her, type: 'TEXT', createdAt: at(16, 10, 0) },
+    { id: '1', senderId: null, type: 'SYSTEM', createdAt: at(15, 9) },
+  ];
+  const rows = chatRows(newestFirst, now);
+  assert.deepEqual(rows.map(r => r.kind === 'day' ? `day:${r.label}` : `${r.key}:${r.first ? 'F' : ''}${r.last ? 'L' : ''}`),
+    ['4:L', '3:F', '2:FL', 'day:Today', '1:FL', 'day:Yesterday']);
+  assert.equal(rows[4].kind, 'system');
+});
+
+test('my messages show a clock while held, two ticks when delivered, and blue ticks once read', () => {
+  assert.equal(deliveryMark({ senderId: me, deliveryStatus: 'PENDING' }, me), 'pending');
+  assert.equal(deliveryMark({ senderId: me, deliveryStatus: 'DELIVERED', seq: 5 }, me, 4), 'delivered');
+  assert.equal(deliveryMark({ senderId: me, deliveryStatus: 'DELIVERED', seq: 5 }, me, 5), 'read');
+  assert.equal(deliveryMark({ senderId: her }, me), null);
+});
+
+test('the chat screen: event wallpaper, a list that opens at the newest message, and a WhatsApp-style composer', async () => {
+  const [chat, wallpaper, inbox] = await Promise.all([read('app/conversations/[id].tsx'), read('ui/ChatWallpaper.tsx'), read('app/(tabs)/messages.tsx')]);
+  assert.match(chat, /<ChatWallpaper\/>/);
+  assert.match(chat, /inverted\s+data=\{rows\}/);
+  assert.match(chat, /accessibilityLabel="Go to the newest message"/);
+  assert.match(chat, /placeholder="Message"/);
+  // The background is a ready-made image repeated by the system, never drawn at run time.
+  assert.match(wallpaper, /require\('\.\.\/assets\/chat\/wallpaper-light\.png'\)/);
+  assert.match(wallpaper, /require\('\.\.\/assets\/chat\/wallpaper-dark\.png'\)/);
+  assert.doesNotMatch(wallpaper, /react-native-svg/);
+  assert.match(wallpaper, /pointerEvents="none"/);
+  for (const theme of ['light', 'dark']) for (const scale of ['', '@2x', '@3x']) {
+    const png = await readFile(new URL(`../assets/chat/wallpaper-${theme}${scale}.png`, import.meta.url));
+    assert.equal(png.readUInt32BE(16), { '': 360, '@2x': 720, '@3x': 1080 }[scale], `${theme}${scale} is the wrong size`);
+    assert.ok(png.length < 200 * 1024, `${theme}${scale} is too heavy`);
+  }
+  assert.match(inbox, /placeholder="Search chats"/);
+  assert.match(inbox, /<Avatar label=\{title\}/);
+});
+
+test('the keyboard never shows a white band in a chat, and the time sits in the bubble corner', async () => {
+  const [chat, keyboard] = await Promise.all([read('app/conversations/[id].tsx'), read('ui/keyboard.tsx')]);
+  // The wallpaper fills everything under the header, the message box floats on it, and the home-indicator room goes when the keyboard opens.
+  assert.doesNotMatch(chat, /SafeAreaView/);
+  assert.match(chat, /<KeyboardAvoidingView style=\{styles\.safe\} behavior=\{keyboardBehavior\('screen'\)\}>\s*<ChatWallpaper\/>/);
+  assert.match(chat, /const bottom=keyboardOpen\?8:Math\.max\(insets\.bottom,8\);/);
+  // While the chat is open, the root behind the keyboard takes the chat's colour.
+  assert.match(chat, /setKeyboardBackdrop\(ground\);return\(\)=>setKeyboardBackdrop\(null\)/);
+  assert.match(keyboard, /backdrop \? \{ backgroundColor: backdrop \} : null/);
+  // The time is pinned to the corner, with invisible room kept for it at the end of the text.
+  assert.match(chat, /meta:\{position:'absolute',right:8,bottom:6/);
+  assert.match(chat, /<Text style=\{styles\.spacer\}>\{mine\?SPACER_MINE:SPACER_THEIRS\}<\/Text>/);
+});
+
+test('the wallpaper is drawn like WhatsApp: an even scatter, one soft colour, one line weight', async () => {
+  const script = await read('scripts/chat-wallpaper.mjs');
+  assert.match(script, /vector-effect="non-scaling-stroke"/);
+  assert.match(script, /if \(!fits\(x, y, r, 9\)\) continue;/);
+  assert.match(script, /function apart\(a, b\)/);
+  assert.match(script, /light: \{ ground: '#F3EEE6', ink: '#DCD2C3' \}/);
+});
+
+test('bubbles carry WhatsApp’s tail and the send button its paper plane; the wallpaper tiles itself on Android', async () => {
+  const [chat, wallpaper] = await Promise.all([read('app/conversations/[id].tsx'), read('ui/ChatWallpaper.tsx')]);
+  assert.match(chat, /\{item\.first\?<Svg width=\{8\} height=\{13\} style=\{mine\?styles\.tailMine:styles\.tailTheirs\}>/);
+  assert.match(chat, /item\.first&&\(mine\?\{borderTopRightRadius:0\}:\{borderTopLeftRadius:0\}\)/);
+  assert.match(chat, /<Path d="M3\.4 20\.4 21 12 3\.4 3\.6/);
+  assert.match(chat, /conversation\?\.contactSharing==='RESTRICTED'&&!rows\.some\(row=>row\.kind==='system'\)/);
+  // Android does not repeat an image by itself: the tiles are laid out edge to edge.
+  assert.doesNotMatch(wallpaper, /resizeMode="repeat"/);
+  assert.match(wallpaper, /left: \(i % cols\) \* TILE, top: Math\.floor\(i \/ cols\) \* TILE, width: TILE, height: TILE/);
+});
+
+test('sending keeps the keyboard up, like WhatsApp', async () => {
+  const chat = await read('app/conversations/[id].tsx');
+  // The box is never made read-only (that drops the Android keyboard) and empties as soon as Send is tapped.
+  assert.doesNotMatch(chat, /editable=\{!sending\}/);
+  assert.match(chat, /setDraft\(''\);sendTyping\(id,false\);\s*try\{\s*const confirmed=await partnerMessaging\.send/);
+  // A failed send gives the text back without overwriting anything new.
+  assert.match(chat, /setDraft\(current=>current\|\|body\);/);
+});

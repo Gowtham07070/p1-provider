@@ -120,3 +120,27 @@ export function portfolioItemTitle(base, index, count) {
   const suffix = ` ${index + 1}`;
   return title.slice(0, 140 - suffix.length).trimEnd() + suffix;
 }
+
+/** The most verification documents chosen and sent in one go. Each is uploaded, scanned and submitted in turn. */
+export const MAX_DOCUMENT_BATCH = 5;
+
+/** File types Keystone accepts as verification documents, for the file picker. */
+export const DOCUMENT_PICKER_TYPES = Object.freeze(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);
+
+/** The key a chosen file is known by, the same one mergePicked uses to drop a file picked twice. */
+export function pickedKey(file) {
+  return `${file?.name ?? ''}|${file?.size ?? ''}`;
+}
+
+/**
+ * Why a set of verification documents can't be sent yet, or null when it can: at least one file, and each file's document type chosen.
+ * `types` maps pickedKey(file) to the chosen type.
+ */
+export function documentsProblem(files, types) {
+  const list = Array.isArray(files) ? files : [];
+  if (!list.length) return 'Choose a document.';
+  const missing = list.filter(file => !VERIFICATION_DOCUMENT_TYPES.includes(types?.[pickedKey(file)]));
+  if (!missing.length) return null;
+  if (list.length === 1) return 'Choose what this document is.';
+  return missing.length === 1 ? `Choose what ${missing[0].name} is.` : `Choose what each document is (${missing.length} left).`;
+}

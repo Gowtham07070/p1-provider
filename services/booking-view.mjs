@@ -107,3 +107,47 @@ export function eventLocationText(result) {
   if (result.reason === 'NOT_ACCEPTED_YET') return 'The exact place is shared once you accept.';
   return 'The exact place is not shared for this booking.';
 }
+
+/** The filter chips on the Bookings tab: everything, then the three groups `groupBookings` makes. */
+export const BOOKING_FILTERS = [['ALL', 'All'], ['answer', 'Needs your answer'], ['upcoming', 'Upcoming'], ['past', 'Past']];
+
+/** What was booked: the first agreed item, or a plain fallback. */
+export function bookingTitle(booking) {
+  const title = booking?.agreementSnapshot?.items?.[0]?.title;
+  return typeof title === 'string' && title.trim() ? title.trim() : 'Booking request';
+}
+
+/** Who and where: "Customer · Location", from what the booking carries. */
+export function bookingWho(booking) {
+  return [booking?.customer?.name, booking?.location || booking?.city].filter(value => typeof value === 'string' && value.trim()).join(' · ');
+}
+
+/** Does a booking match the search text (what, who, where, reference or status)? */
+export function bookingMatches(booking, query) {
+  const q = String(query ?? '').trim().toLowerCase();
+  if (!q) return true;
+  return [bookingTitle(booking), booking?.customer?.name, booking?.location, booking?.city, booking?.reference, bookingStatus(booking)[0]]
+    .some(value => typeof value === 'string' && value.toLowerCase().includes(q));
+}
+
+/** The choice that lets the partner type a reason of their own. */
+export const OTHER_REASON = 'OTHER';
+const REASON_MIN = 3;
+const COMMON_REASONS = [
+  { value: 'BOOKED', label: 'Already booked on this date' },
+  { value: 'TIME', label: 'Not available at this time' },
+  { value: 'TOO_FAR', label: 'Too far from where we work' },
+  { value: 'SHORT_NOTICE', label: 'Not enough time to prepare' },
+  { value: 'CAPACITY', label: 'Not enough staff or equipment' },
+];
+const OTHER = { value: OTHER_REASON, label: 'Other', hint: 'Type your own reason' };
+/** Why a partner turns a booking down, most common first. The label is what the customer reads, so each one makes sense on its own. */
+export const DECLINE_REASONS = Object.freeze([...COMMON_REASONS, OTHER]);
+/** The same for a lead invitation, where nothing is quoted yet, so the customer's budget can be the reason too. */
+export const LEAD_DECLINE_REASONS = Object.freeze([...COMMON_REASONS, { value: 'BUDGET', label: 'The budget is too low for this work' }, OTHER]);
+
+/** The reason to send, or null while there is nothing to send yet: nothing chosen, or Other with too little typed. */
+export function declineReasonText(choice, typed, reasons = DECLINE_REASONS) {
+  if (choice === OTHER_REASON) { const own = String(typed ?? '').trim(); return own.length >= REASON_MIN ? own : null; }
+  return reasons.find(reason => reason.value === choice)?.label ?? null;
+}

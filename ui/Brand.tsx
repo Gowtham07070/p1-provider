@@ -3,7 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import type { ReactNode } from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
-import { GRADIENT_120, radius, type } from './tokens';
+import { GRADIENT_120, radius, shadow, type } from './tokens';
 import { useTokens } from './useTokens';
 
 const LOGO = require('@/assets/keystone-provider-logo.png');
@@ -33,6 +33,7 @@ type TicketProps = { day: string; month: string; weekday: string; title: string;
 export function Ticket({ day, month, weekday, title, place, area, stats, actions }: TicketProps) {
   const t = useTokens();
   return (
+    <View style={{ borderRadius: radius.hero, boxShadow: shadow(t.elevRaised) }}>
     <LinearGradient colors={t.brandGradient} start={GRADIENT_120.start} end={GRADIENT_120.end} style={styles.ticket}>
       <Svg style={styles.arch} width={200} height={170} viewBox="0 0 200 170" pointerEvents="none">
         <Path d="M1 170 V100 A99 99 0 0 1 199 100 V170" stroke="rgba(213,172,104,0.28)" strokeWidth={1.5} fill="none" />
@@ -64,6 +65,7 @@ export function Ticket({ day, month, weekday, title, place, area, stats, actions
       </View>
       {actions ? <View style={styles.actions}>{actions}</View> : null}
     </LinearGradient>
+    </View>
   );
 }
 

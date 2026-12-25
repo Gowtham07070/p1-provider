@@ -61,7 +61,7 @@ export function MultiSelectField({
       {/* The search box opens the keyboard; the sheet moves up so the list stays above it. */}
       <KeyboardAvoidingView behavior={keyboardBehavior('modal')} style={{ flex: 1 }}>
       <Pressable accessibilityLabel="Close the list" style={s.backdrop} onPress={close}>
-        <SafeAreaView edges={['bottom']} style={[s.sheet, { backgroundColor: colors.background }]}>
+        <SafeAreaView edges={['bottom']} style={[s.sheet, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           {/* Taps inside the sheet must not reach the backdrop, which closes it. */}
           <Pressable accessible={false} onPress={() => undefined} style={s.sheetInner}>
             <View style={s.sheetHeader}>
@@ -93,7 +93,7 @@ export function MultiSelectField({
                       accessibilityLabel={item.hint ? `${item.label}. ${item.hint}` : item.label}
                       disabled={unavailable}
                       onPress={() => toggle(item.value)}
-                      style={({ pressed }) => [s.option, { borderColor: colors.border, backgroundColor: ticked && !item.locked ? colors.input : 'transparent', opacity: unavailable && !item.locked ? .45 : pressed ? .82 : 1 }]}>
+                      style={({ pressed }) => [s.option, { borderColor: colors.border, backgroundColor: ticked && !item.locked ? colors.softPrimary : 'transparent', opacity: unavailable && !item.locked ? .45 : pressed ? .82 : 1 }]}>
                       <Ionicons name={ticked ? 'checkbox' : 'square-outline'} size={22} color={item.locked ? colors.secondary : ticked ? colors.primary : colors.secondary}
                         accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
                       <View style={{ flex: 1, gap: 2 }}>
@@ -117,7 +117,8 @@ const s = StyleSheet.create({
   control: { minHeight: 50, borderWidth: 1, borderRadius: radius.md, paddingHorizontal: 15, flexDirection: 'row', alignItems: 'center', gap: 8 },
   value: { flex: 1, fontSize: 16 },
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#0008' },
-  sheet: { borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '85%' },
+  // The sheet uses the raised card colour and a top edge, so it stands out from the dimmed page in dark mode too.
+  sheet: { borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '85%', borderTopWidth: 1, borderLeftWidth: 1, borderRightWidth: 1 },
   sheetInner: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 8, flexShrink: 1 },
   sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 8 },
   sheetTitle: { fontWeight: '800', fontSize: 18, flex: 1 },

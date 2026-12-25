@@ -1,7 +1,7 @@
 import { Children, isValidElement, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Icon, type IconName } from './Icon';
-import { radius, type } from './tokens';
+import { radius, shadow, type } from './tokens';
 import { useTokens } from './useTokens';
 
 export type Tone = 'brand' | 'ok' | 'warn' | 'bad';
@@ -11,7 +11,8 @@ export function Group({ children, inset = 62, style }: { children: ReactNode; in
   const t = useTokens();
   const rows = Children.toArray(children).filter(isValidElement);
   return (
-    <View style={[{ backgroundColor: t.surface, borderRadius: radius.group, overflow: 'hidden' }, style]}>
+    <View style={[{ borderRadius: radius.group, borderWidth: t.hairline, borderColor: t.edge, boxShadow: shadow(t.elevCard) }, style]}>
+    <View style={{ backgroundColor: t.surface, borderRadius: radius.group - t.hairline, overflow: 'hidden' }}>
       {rows.map((row, i) => (
         <View key={row.key ?? i}>
           {row}
@@ -19,6 +20,7 @@ export function Group({ children, inset = 62, style }: { children: ReactNode; in
           {i > 0 ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: inset, right: 0, height: StyleSheet.hairlineWidth * 2, backgroundColor: t.separator }} /> : null}
         </View>
       ))}
+    </View>
     </View>
   );
 }

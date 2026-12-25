@@ -28,12 +28,17 @@ test('rejected photos, photos never added to the portfolio and other files do no
 });
 
 test('setup progress counts the five steps the checklist shows, portfolio included', () => {
-  const profile = { businessName: 'Lotus Events', latitude: 12.9, longitude: 77.6, areas: [{ pincode: '560001' }] };
+  const profile = { businessName: 'Lotus Events', description: 'Wedding decor', yearsInBusiness: 3, latitude: 12.9, longitude: 77.6, areas: [{ pincode: '560001' }] };
   const approved = [{ id: 'd1', providerId: 'p', documentType: 'GST', status: 'VERIFIED' }];
   assert.deepEqual(setupProgress(profile, approved, portfolioProgress(many(6, 'PENDING'))), { done: 5, total: 5 });
   assert.deepEqual(setupProgress(profile, approved, portfolioProgress(many(3, 'PENDING'))), { done: 4, total: 5 });
   assert.deepEqual(setupProgress(profile, [], null), { done: 3, total: 5 });
   assert.deepEqual(setupProgress(null, null, null), { done: 0, total: 5 });
+  // What you do is required; above 3 years so is a business document.
+  const photos = portfolioProgress(many(6, 'PENDING')), other = [{ ...approved[0], documentType: 'OTHER' }];
+  assert.deepEqual(setupProgress({ ...profile, description: '' }, approved, photos), { done: 4, total: 5 });
+  assert.deepEqual(setupProgress({ ...profile, yearsInBusiness: 4 }, other, photos), { done: 4, total: 5 });
+  assert.deepEqual(setupProgress({ ...profile, yearsInBusiness: 4 }, approved, photos), { done: 5, total: 5 });
 });
 
 test('the setup checklist marks the portfolio step from the partner’s photos instead of always showing To do', async () => {
@@ -45,4 +50,10 @@ test('the setup checklist marks the portfolio step from the partner’s photos i
   assert.match(screen, /key: 'portfolio'[^\n]*state: portfolioState\(portfolio\)/);
   assert.match(screen, /providerPortfolio\.photos\(controller\.signal\)\.catch\(\(\) => null\)/);
   assert.match(service, /'\/media\?context=VENDOR_PORTFOLIO&state=AVAILABLE&limit=100'/);
+});
+
+test('Today offers "Boost your visibility" only to a partner who is not live, and rechecks whenever it opens or is pulled down', async () => {
+  const today = await readFile(new URL('../app/(tabs)/dashboard.tsx', import.meta.url), 'utf8');
+  assert.match(today, /\{business\?\.live === false && business\.progress && business\.progress\.done < business\.progress\.total \? \(\s*<Pressable[^\n]*Boost your visibility/);
+  assert.match(today, /useFocusEffect\(useCallback\(\(\) => \{\s*const owner = user\?\.id;[\s\S]*?businessSnapshot\.load\([\s\S]*?\[user\?\.id, reload\]\)\);/);
 });

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Animated, Easing, StyleSheet, Text, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, Text, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
+import { isOfflineError, isOnline, subscribeOnline } from '@/services/network';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Button } from './Button';
 import { reduceMotion } from './motion';
@@ -21,6 +22,9 @@ export function Tag({ label, tone, icon }: { label: string; tone?: Tone | 'neutr
   );
 }
 
+const isText = (node: ReactNode): boolean =>
+  typeof node === 'string' || typeof node === 'number' || (Array.isArray(node) && node.length > 0 && node.every(part => typeof part === 'string' || typeof part === 'number'));
+
 export function Banner({ tone = 'brand', icon, title, children, action }: { tone?: Tone; /** null hides the icon. */ icon?: IconName | null; title?: string; children?: ReactNode; action?: ReactNode }) {
   const t = useTokens();
   const bg = { brand: t.infoBg, ok: t.successBg, warn: t.warningBg, bad: t.dangerBg }[tone];
@@ -30,7 +34,8 @@ export function Banner({ tone = 'brand', icon, title, children, action }: { tone
       {icon === null ? null : <Icon name={icon ?? (tone === 'bad' ? 'alert' : 'info')} size={19} color={fg} />}
       <View style={{ flex: 1, gap: 2 }}>
         {title ? <Text style={[type.sub, { color: t.ink, fontWeight: '600' }]}>{title}</Text> : null}
-        {typeof children === 'string' ? <Text style={[type.sub, { color: t.ink }]}>{children}</Text> : children}
+        {/* Plain text, including text built from several pieces ("By {time}."), gets the banner's text style; elements pass through. */}
+        {isText(children) ? <Text style={[type.sub, { color: t.ink }]}>{children}</Text> : children}
         {action ? <View style={{ marginTop: 8 }}>{action}</View> : null}
       </View>
     </View>
@@ -139,14 +144,54 @@ export function ProgressBar({ label }: { label?: string }) {
   );
 }
 
-export function OfflineStrip({ message = "You're offline. Showing what's saved on this phone." }: { message?: string }) {
+/** Whether Keystone can be reached right now (see services/network). Re-renders when that changes. */
+export function useOnline() {
+  const [online, setOnline] = useState(isOnline);
+  useEffect(() => { setOnline(isOnline()); return subscribeOnline(setOnline); }, []);
+  return online;
+}
+
+/** The thin strip shown at the top of every page while the app is offline. One wording, everywhere. */
+export function OfflineStrip({ message = "You're offline. Showing what's saved on this phone.", onRetry }: { message?: string; onRetry?: () => void }) {
   const t = useTokens();
   return (
-    <View accessibilityRole="alert" style={[styles.offline, { backgroundColor: t.ink }]}>
+    <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.offline, { backgroundColor: t.ink }]}>
       <Icon name="wifioff" size={16} color={t.foundation} />
-      <Text style={[type.foot, { color: t.foundation, fontWeight: '600' }]}>{message}</Text>
+      <Text style={[type.foot, { color: t.foundation, fontWeight: '600', flexShrink: 1 }]}>{message}</Text>
+      {onRetry ? (
+        <Pressable onPress={onRetry} accessibilityRole="button" accessibilityLabel="Check the connection again" hitSlop={12}
+          style={({ pressed }) => [styles.offlineRetry, { borderColor: t.foundation }, pressed && { opacity: 0.6 }]}>
+          <Text style={[type.foot, { color: t.foundation, fontWeight: '700' }]}>Retry</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
+}
+
+/** The one "you're offline" page: the same icon, words and button on every screen that could not load for lack of internet. */
+export const OFFLINE_TITLE = "You're offline";
+export const OFFLINE_BODY = "Check your mobile data or Wi-Fi. This page loads again by itself when you're back online.";
+export function OfflineState({ onRetry }: { onRetry?: () => void }) {
+  return <StateView icon="wifioff" title={OFFLINE_TITLE} body={OFFLINE_BODY} actionLabel={onRetry ? 'Try again' : undefined} onAction={onRetry} />;
+}
+
+/**
+ * What a page shows when it could not load. No internet: the shared offline page, which reloads by itself once the connection is back.
+ * Any other failure: "<title>" with the reason and Try again.
+ */
+export function LoadError({ title, error, onRetry, fallback }: { title: string; error: unknown; onRetry: () => void; /** Shown when there is no error text. */ fallback?: string }) {
+  const online = useOnline();
+  const offline = isOfflineError(error);
+  const wasOnline = useRef(online);
+  const retry = useRef(onRetry);
+  retry.current = onRetry;
+  useEffect(() => {
+    if (online && !wasOnline.current && offline) retry.current();
+    wasOnline.current = online;
+  }, [online, offline]);
+  if (offline) return <OfflineState onRetry={onRetry} />;
+  const body = typeof error === 'string' && error ? error : error instanceof Error && error.message ? error.message : fallback;
+  return <StateView icon="alert" tone="bad" title={title} body={body} actionLabel="Try again" onAction={onRetry} />;
 }
 
 const styles = StyleSheet.create({
@@ -156,5 +201,6 @@ const styles = StyleSheet.create({
   orb: { width: 96, height: 96, borderRadius: 48, alignItems: 'center', justifyContent: 'center', marginBottom: 20 },
   ring: { position: 'absolute', top: -6, left: -6, right: -6, bottom: -6, borderRadius: 60, borderWidth: 2.5, borderColor: 'transparent' },
   archEmpty: { width: 120, height: 150, borderTopLeftRadius: 60, borderTopRightRadius: 60, borderBottomLeftRadius: 16, borderBottomRightRadius: 16, alignItems: 'center', justifyContent: 'center', marginBottom: 22 },
-  offline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 7, paddingHorizontal: 12 },
+  offline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 7, paddingHorizontal: 16 },
+  offlineRetry: { borderWidth: 1, borderRadius: radius.chip, paddingHorizontal: 10, paddingVertical: 3, marginLeft: 4 },
 });

@@ -21,6 +21,8 @@ export const providerProfile = {
         throw new Error('Keystone did not confirm the location update.');
       return response.data;
     }),
+  /** Whether Keystone has verified the business. Read from the partner's own profile, published or not: a verified name is locked. */
+  verificationStatus: (signal?:AbortSignal) => api.get<{verificationStatus?:string|null}>('/providers/me/profile',{signal}).then(response=>response.data?.verificationStatus ?? null),
   save: (id:string,body:UpdateBusinessDetails) => api.patch<{id:string;businessName:string}>(`/providers/${encodeURIComponent(id)}`,body).then(response=>{
     if(!response.data?.id)throw new Error('The server did not confirm your provider profile update.');
     return response.data;

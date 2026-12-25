@@ -32,7 +32,7 @@ export function NotificationBell({ filled }: { filled?: boolean } = {}) {
     <View>
       <IconButton icon="bell" filled={filled} label={badge ? `Notifications, ${unread} unread` : 'Notifications'} onPress={() => router.push('/notifications' as never)} />
       {badge ? (
-        <View pointerEvents="none" style={[styles.badge, { backgroundColor: t.danger, borderColor: t.foundation }]}>
+        <View pointerEvents="none" style={[styles.badge, { backgroundColor: t.badge, borderColor: t.foundation }]}>
           <Text style={styles.badgeText} maxFontSizeMultiplier={1.2}>{badge}</Text>
         </View>
       ) : null}

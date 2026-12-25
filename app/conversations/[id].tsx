@@ -1,17 +1,22 @@
-import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { keyboardBehavior } from '@/ui/keyboard';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Empty, ErrorState, Loading, ScreenHeader } from '@/components/common/UI';
-import { radius, spacing, useTheme } from '@/constants/theme';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
+import { keyboardBehavior, setKeyboardBackdrop, useKeyboardVisible } from '@/ui/keyboard';
+import { Loading } from '@/components/common/UI';
+import { useTheme } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
 import { watchConversation, resumeConversations, pauseConversations, sendTyping } from '@/realtime/conversations';
 import type { LiveMessage } from '@/realtime/conversation-manager';
 import { friendlyError } from '@/services/api';
+import { bubbleTime, chatRows, chatTitle, deliveryMark, hueIndex, otherNames, type ChatRow } from '@/services/chat-view.mjs';
+import { chatCache, mergeMessages } from '@/services/chat-cache';
 import { partnerMessaging, type PartnerConversationDetails, type PartnerMessage } from '@/services/partner-messaging';
-import { conversationTitle, isUUID, safeMessageBody } from '@/services/provider-readiness.mjs';
+import { isUUID, safeMessageBody } from '@/services/provider-readiness.mjs';
+import { conversationKind } from '@/services/tab-view.mjs';
+import { ChatWallpaper, chatWallpaperColors } from '@/ui/ChatWallpaper';
+import { Avatar, Icon, LoadError, Screen, type, useTokens, type IconName } from '@/ui';
 
 // This UUID is a stable retry identifier, not an authentication secret.
 const newClientId=()=> 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{
@@ -21,10 +26,13 @@ const newClientId=()=> 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=
 
 export default function ConversationDetails(){
   const {id}=useLocalSearchParams<{id?:string}>();
-  const {colors}=useTheme(),{user}=useAuth();
-  const [conversation,setConversation]=useState<PartnerConversationDetails>();
-  const [items,setItems]=useState<PartnerMessage[]>([]);
-  const [nextCursor,setNextCursor]=useState<string|null>(null);
+  const t=useTokens(),{scheme}=useTheme(),{user}=useAuth();
+  // Opens drawn from the cache, like WhatsApp: the chat as last seen (or its row in the chat list, for the header), refreshed behind.
+  const cached=useMemo(()=>chatCache.thread(user?.id,id),[user?.id,id]);
+  const summary=useMemo(()=>chatCache.summary(user?.id,id),[user?.id,id]);
+  const [conversation,setConversation]=useState<PartnerConversationDetails|undefined>(()=>cached?.details);
+  const [items,setItems]=useState<PartnerMessage[]>(()=>cached?.messages??[]);
+  const [nextCursor,setNextCursor]=useState<string|null>(()=>cached?.nextCursor??null);
   const [loading,setLoading]=useState(true),[refreshing,setRefreshing]=useState(false);
   const [loadingMore,setLoadingMore]=useState(false),[sending,setSending]=useState(false);
   const [draft,setDraft]=useState(''),[error,setError]=useState(''),[sendError,setSendError]=useState('');
@@ -33,18 +41,28 @@ export default function ConversationDetails(){
   const [live,setLive]=useState<'online'|'offline'|'connecting'>('connecting');
   const [typing,setTyping]=useState(false);
   const [otherReadSeq,setOtherReadSeq]=useState(0);
-  const lastSeq=useRef(0);
+  const lastSeq=useRef(Math.max(0,...(cached?.messages??[]).map(m=>Number(m.seq)||0)));
   const typingStop=useRef<ReturnType<typeof setTimeout>|null>(null);
   const lastTypingStart=useRef(0);
   const remoteTypingStop=useRef<ReturnType<typeof setTimeout>|null>(null);
   const sendLock=useRef(false),draftKey=useRef<{body:string;id:string}|null>(null);
   const accountRef=useRef(user?.id);
   accountRef.current=user?.id;
+  // Another chat or account in this same screen starts from that chat's cache (the first render already did).
+  const shownFor=useRef(`${id}|${user?.id}`);
   useEffect(()=>{
-    setConversation(undefined);setItems([]);setNextCursor(null);
+    const key=`${id}|${user?.id}`;
+    if(shownFor.current===key)return;
+    shownFor.current=key;
+    const next=chatCache.thread(user?.id,id);
+    setConversation(next?.details);setItems(next?.messages??[]);setNextCursor(next?.nextCursor??null);
     setDraft('');setError('');setSendError('');setNotice('');setTyping(false);setOtherReadSeq(0);
-    lastSeq.current=0;draftKey.current=null;setLive('connecting');
+    lastSeq.current=Math.max(0,...(next?.messages??[]).map(m=>Number(m.seq)||0));draftKey.current=null;setLive('connecting');
   },[id,user?.id]);
+  // Whatever this chat shows is kept for the next time it opens.
+  useEffect(()=>{
+    if(user?.id&&id&&conversation)chatCache.setThread(user.id,id,{details:conversation,messages:items,nextCursor});
+  },[user?.id,id,conversation,items,nextCursor]);
 
 
   useFocusEffect(useCallback(()=>{
@@ -56,13 +74,9 @@ export default function ConversationDetails(){
         if(ctrl.signal.aborted||accountRef.current!==owner)return;
         setConversation(details);
         lastSeq.current=Math.max(lastSeq.current,...page.messages.map(m=>Number(m.seq)||0));
-        setItems(old=>{
-          const ids=new Map(old.map(row=>[row.id,row]));
-          for(const row of page.messages)ids.set(row.id,{...ids.get(row.id),...row});
-          return [...ids.values()].sort((a,b)=>Number(b.seq||0)-Number(a.seq||0)||
-            Date.parse(b.createdAt)-Date.parse(a.createdAt));
-        });
-        setNextCursor(page.nextCursor);
+        setItems(old=>mergeMessages(old,page.messages));
+        // Keep a deeper cursor already reached (earlier messages loaded before); otherwise start from this page's.
+        setNextCursor(current=>current&&items.length>page.messages.length?current:page.nextCursor);
         if(details.access==='participant'&&page.messages.length)void partnerMessaging.markRead(id).catch(()=>undefined);
       })
       .catch(cause=>{if(!ctrl.signal.aborted&&accountRef.current===owner)setError(friendlyError(cause))})
@@ -149,68 +163,197 @@ export default function ConversationDetails(){
     if(!draftKey.current||draftKey.current.body!==body)draftKey.current={body,id:newClientId()};
     const key=draftKey.current.id;
     sendLock.current=true;setSending(true);setSendError('');setNotice('');
+    // As in WhatsApp, the box empties the moment Send is tapped and keeps the keyboard up, ready for the next message.
+    setDraft('');sendTyping(id,false);
     try{
       const confirmed=await partnerMessaging.send(id,body,key);
       setItems(previous=>[confirmed,...previous.filter(item=>item.id!==confirmed.id)]);
-      setNotice(confirmed.deliveryStatus==='PENDING'?'Your message is pending delivery or moderation.':confirmed.deliveryStatus==='DELIVERED'?'Message delivered.':'Keystone received the message. Check its status.');
-      setDraft('');draftKey.current=null;sendTyping(id,false);
-      // Display server-confirmed messages and reconcile status after REST submission.
-    }catch(cause){setSendError(friendlyError(cause))}
+      // The ticks on the bubble show delivery; only a message held for checking gets a word under the box.
+      setNotice(confirmed.deliveryStatus==='PENDING'?'Keystone is checking your message before it’s delivered.':'');
+      if(draftKey.current?.id===key)draftKey.current=null;
+    }catch(cause){
+      // Not sent: the text comes back (unless something new is being typed), and Send again reuses the same message id, so a
+      // message that did reach Keystone is never posted twice.
+      setSendError(friendlyError(cause));
+      setDraft(current=>current||body);
+    }
     finally{sendLock.current=false;setSending(false)}
   };
-  if(loading&&!conversation)return <Loading variant="chat" label="Loading conversation…"/>;
-  if(error&&!conversation)return <ErrorState message={error} onRetry={refresh}/>;
-  const rows=[...items].reverse();
-  return <SafeAreaView edges={['top']} style={[styles.safe,{backgroundColor:colors.background}]}>
+  const rows=useMemo(()=>chatRows(items),[items]);
+  const insets=useSafeAreaInsets();
+  const keyboardOpen=useKeyboardVisible();
+  const ground=chatWallpaperColors(scheme).ground;
+  // While this chat is open, the moment the keyboard opens or closes shows the chat's own colour, never a white band.
+  useFocusEffect(useCallback(()=>{setKeyboardBackdrop(ground);return()=>setKeyboardBackdrop(null)},[ground]));
+  const listRef=useRef<FlatList<ChatRow<PartnerMessage>>>(null);
+  const [awayFromBottom,setAwayFromBottom]=useState(false);
+  const onScroll=(e:NativeSyntheticEvent<NativeScrollEvent>)=>{const away=e.nativeEvent.contentOffset.y>320;if(away!==awayFromBottom)setAwayFromBottom(away)};
+
+  // A full placeholder only when nothing is known about this chat yet (opened from a link, not from the list).
+  if(loading&&!conversation&&!summary)return <Loading variant="chat" label="Loading conversation…"/>;
+  if(error&&!conversation)return <Screen header={{kind:'back',backLabel:'Messages'}}><LoadError title="This chat didn’t load" error={error} onRetry={refresh}/></Screen>;
+
+  const known=conversation??summary;
+  const title=chatTitle(known,user?.id);
+  const group=otherNames(known,user?.id).length>1;
+  const mineBg=scheme==='dark'?'#11504F':'#CDF2E6';
+  const theirsBg=scheme==='dark'?'#202426':'#FFFFFF';
+  const noteBg=scheme==='dark'?'#2B2717':'#FFF3C9';
+  const noteInk=scheme==='dark'?'#E9DDA8':'#5C4A0E';
+  const status=typing?'typing…':live==='online'?conversationKind(known?.type):live==='connecting'?'Connecting…':'Offline · reconnecting';
+  const avatarIcon:IconName|null=known?.type==='EVENT_COORDINATION'||known?.type==='SHARED_EVENT'?'users':known?.type==='CUSTOMER_SUPPORT'||known?.type==='CUSTOMER_ADMIN'?'lifebuoy':null;
+  // Until the chat's details arrive the box is shown (so nothing jumps), but sending waits for them.
+  const canWrite=conversation?conversation.access==='participant':true;
+  const empty=!draft.trim()||!conversation;
+
+  const renderRow=({item}:{item:ChatRow<PartnerMessage>})=>{
+    if(item.kind==='day')return <View style={styles.center}><View style={[styles.dayChip,{backgroundColor:theirsBg}]}><Text style={[styles.dayText,{color:t.secondary}]}>{item.label}</Text></View></View>;
+    const row=item.message;
+    if(item.kind==='system')return <View style={styles.center}><View style={[styles.note,{backgroundColor:noteBg}]}><Text style={[styles.noteText,{color:noteInk}]}>{row.body||'Conversation update'}</Text></View></View>;
+    const mine=row.senderId===user?.id;
+    const removed=Boolean(row.withdrawnAt||row.moderationHiddenAt||row.body==null);
+    const mark=deliveryMark(row,user?.id,otherReadSeq);
+    const sender=row.sender?.name||'Event team';
+    return <View style={[styles.line,mine?styles.lineMine:styles.lineTheirs,{marginTop:item.first?8:2}]}>
+      <View style={[styles.bubble,{backgroundColor:mine?mineBg:theirsBg},
+        item.first&&(mine?{borderTopRightRadius:0}:{borderTopLeftRadius:0})]}
+        accessible accessibilityLabel={`${mine?'You':sender}: ${removed?'message removed':row.body}. ${bubbleTime(row.createdAt)}${mark==='read'?', read':mark==='pending'?', waiting':''}`}>
+        {/* WhatsApp's tail: the first bubble of a group points at its sender from the top corner. */}
+        {item.first?<Svg width={8} height={13} style={mine?styles.tailMine:styles.tailTheirs}>
+          <Path d={mine?'M0 0H8C6.4 1.6 2.2 6.6 0 12.5Z':'M8 0H0C1.6 1.6 5.8 6.6 8 12.5Z'} fill={mine?mineBg:theirsBg}/>
+        </Svg>:null}
+        {item.first&&!mine&&group?<Text style={[styles.sender,{color:SENDER_COLORS[hueIndex(row.senderId)]}]}>{sender}</Text>:null}
+        {/* The time sits in the bubble's bottom-right corner. An invisible spacer at the end of the text keeps room for it, so a short
+            message shares its line with the time and a long one pushes the time onto a line of its own, as in WhatsApp. */}
+        <Text selectable={!removed} style={[styles.body,removed&&styles.removed,{color:removed?t.secondary:t.ink}]}>
+          {removed?'This message was removed':row.body}
+          <Text style={styles.spacer}>{mine?SPACER_MINE:SPACER_THEIRS}</Text>
+        </Text>
+        <View style={styles.meta}>
+            <Text style={[styles.time,{color:t.secondary}]}>{bubbleTime(row.createdAt)}</Text>
+            {mark==='pending'?<Icon name="clock" size={13} color={t.secondary} strokeWidth={2}/>
+              :mark?<Icon name="checks" size={15} color={mark==='read'?(scheme==='dark'?'#53BDEB':'#1E88C9'):t.secondary} strokeWidth={2}/>:null}
+        </View>
+      </View>
+    </View>;
+  };
+
+  // Drawn bottom-up, so the "top" of the list (older messages, the privacy note) is its footer.
+  const top=<View style={{paddingTop:12,gap:8}}>
+    {loading&&!items.length?<View style={styles.center}><View style={[styles.dayChip,{backgroundColor:theirsBg}]}><Text style={[styles.dayText,{color:t.secondary}]}>Loading messages…</Text></View></View>:null}
+    {/* One notice, as in WhatsApp: the privacy note only when Keystone's own opening notice is not already in the chat. */}
+    {conversation?.contactSharing==='RESTRICTED'&&!rows.some(row=>row.kind==='system')?<View style={styles.center}><View style={[styles.note,{backgroundColor:noteBg}]}>
+      <Icon name="lock" size={13} color={noteInk} strokeWidth={2}/>
+      <Text style={[styles.noteText,{color:noteInk,flexShrink:1}]}>Phone numbers and links stay hidden until the booking is confirmed.</Text>
+    </View></View>:null}
+    {nextCursor?<View style={styles.center}>
+      <Pressable onPress={()=>void loadMore()} disabled={loadingMore} accessibilityRole="button" style={[styles.dayChip,{backgroundColor:theirsBg}]}>
+        <Text style={[styles.dayText,{color:moreError?t.danger:t.link}]}>{loadingMore?'Loading earlier messages…':moreError?'Couldn’t load. Tap to try again':'Load earlier messages'}</Text>
+      </Pressable>
+    </View>:null}
+  </View>;
+
+  // The wallpaper fills everything under the header, down past the message box to the bottom edge of the screen. The box floats on
+  // it; below it, the home-indicator space only while the keyboard is closed (the keyboard covers it when open).
+  const bottom=keyboardOpen?8:Math.max(insets.bottom,8);
+  return <View style={[styles.safe,{backgroundColor:ground}]}>
+    <View style={[styles.header,{backgroundColor:t.surface,borderBottomColor:t.separator,paddingTop:insets.top+6}]}>
+      <Pressable onPress={()=>router.back()} accessibilityRole="button" accessibilityLabel="Back to Messages" hitSlop={8} style={({pressed})=>[styles.back,pressed&&{opacity:.6}]}>
+        <Icon name="back" size={24} color={t.link} strokeWidth={2.2}/>
+      </Pressable>
+      <Avatar label={title} icon={avatarIcon} seed={id??title} size={40}/>
+      <View style={{flex:1,minWidth:0}}>
+        <Text numberOfLines={1} style={[type.bodyStrong,{color:t.ink}]}>{title}</Text>
+        <Text numberOfLines={1} accessibilityLiveRegion="polite" style={[styles.status,{color:typing?t.link:live==='offline'?t.warning:t.secondary}]}>{status}</Text>
+      </View>
+    </View>
+
     <KeyboardAvoidingView style={styles.safe} behavior={keyboardBehavior('screen')}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled"
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary}/>}>
-        <Button title="‹ Messages" tone="outline" onPress={()=>router.back()}/>
-        <ScreenHeader title={conversationTitle(conversation||{})} detail={conversation?.type.replaceAll('_',' ')}/>
-        <Text style={{color:colors.secondary,fontSize:12}}>{live==='online'?'● Live messages':live==='connecting'?'Connecting…':'Offline · auto-refresh is active'}</Text>
-        {typing?<Text accessibilityLiveRegion="polite" style={{color:colors.primary,fontSize:13}}>Someone is typing…</Text>:null}
-        {conversation?.contactSharing==='RESTRICTED'?<Card><Text style={[styles.info,{color:colors.secondary}]}>Contact information is protected. Phone numbers and external links may be blocked until authorized booking requirements are met.</Text></Card>:null}
-        {conversation?.access==='observer'?<Card><Text style={[styles.info,{color:colors.secondary}]}>This conversation is read-only for your account.</Text></Card>:null}
-        {error?<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>:null}
-        {nextCursor?<View style={{gap:spacing.sm}}>
-          {moreError?<Text accessibilityRole="alert" style={{color:colors.danger}}>{moreError}</Text>:null}
-          <Button title={loadingMore?'Loading earlier messages…':'Load earlier messages'} disabled={loadingMore} tone="outline" onPress={()=>void loadMore()}/>
-        </View>:null}
-        {!rows.length?<Empty title="No messages yet" detail="Messages from authorized conversation participants will appear here."/>:
-          rows.map(row=>{
-            const mine=row.senderId===user?.id;
-            const unavailable=Boolean(row.withdrawnAt||row.moderationHiddenAt||row.body==null);
-            return <View key={row.id} style={[styles.bubble,mine?styles.mine:styles.theirs,{backgroundColor:mine?colors.softPrimary:colors.surface,borderColor:colors.border}]}>
-              <Text style={[styles.sender,{color:colors.primary}]}>{mine?'You':row.sender?.name||'Event team'}</Text>
-              <Text style={[styles.message,{color:colors.text}]}>{unavailable?'Message unavailable':row.body}</Text>
-              <Text style={[styles.time,{color:colors.secondary}]}>{row.createdAt?new Date(row.createdAt).toLocaleString('en-IN'):'Time unavailable'}{row.deliveryStatus==='PENDING'?' · Pending':row.senderId===user?.id&&row.seq&&otherReadSeq>=row.seq?' · Read':''}</Text>
-            </View>;
-          })}
-      </ScrollView>
-      {conversation?.access==='participant'?<View style={[styles.composer,{backgroundColor:colors.surface,borderTopColor:colors.border}]}>
-        {notice?<Text accessibilityLiveRegion="polite" style={{color:colors.success}}>{notice}</Text>:null}
-        {sendError?<Text accessibilityRole="alert" style={{color:colors.danger}}>{sendError}</Text>:null}
-        <View style={styles.row}>
-          <TextInput accessibilityLabel="Message" multiline value={draft} onChangeText={change} editable={!sending} maxLength={10000}
-            placeholder="Message your event team…" placeholderTextColor={colors.secondary}
-            style={[styles.input,{backgroundColor:colors.input,borderColor:colors.border,color:colors.text}]}/>
-          <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={sending||!draft.trim()}
-            accessibilityState={{disabled:sending||!draft.trim()}} onPress={()=>void send()}
-            style={[styles.send,{backgroundColor:colors.primary,opacity:sending||!draft.trim() ? .45 : 1}]}>
-            <Ionicons name="send" size={21} color={colors.onPrimary}/>
+      <ChatWallpaper/>
+      <View style={styles.safe}>
+        {error?<View style={[styles.alert,{backgroundColor:t.dangerBg}]}><Text accessibilityRole="alert" style={[type.foot,{color:t.danger}]}>{error}</Text></View>:null}
+        <FlatList
+          ref={listRef}
+          inverted
+          data={rows}
+          keyExtractor={row=>row.key}
+          renderItem={renderRow}
+          ListFooterComponent={top}
+          contentContainerStyle={styles.list}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          onEndReached={()=>{if(nextCursor&&!loadingMore&&!moreError)void loadMore()}}
+          onEndReachedThreshold={0.3}
+          onScroll={onScroll}
+          scrollEventThrottle={64}
+          maintainVisibleContentPosition={{minIndexForVisible:0,autoscrollToTopThreshold:120}}
+        />
+        {awayFromBottom?<Pressable onPress={()=>listRef.current?.scrollToOffset({offset:0,animated:true})} accessibilityRole="button" accessibilityLabel="Go to the newest message"
+          style={[styles.jump,{backgroundColor:t.surface}]}><Icon name="down" size={22} color={t.secondary} strokeWidth={2.2}/></Pressable>:null}
+      </View>
+
+      {canWrite?<View style={[styles.composer,{paddingBottom:bottom}]}>
+        {sendError?<Text accessibilityRole="alert" style={[styles.hint,{color:t.danger,backgroundColor:t.dangerBg}]}>{sendError}</Text>
+          :notice?<Text accessibilityLiveRegion="polite" style={[styles.hint,{color:noteInk,backgroundColor:noteBg}]}>{notice}</Text>:null}
+        <View style={styles.inputRow}>
+          <View style={[styles.inputPill,{backgroundColor:theirsBg}]}>
+            {/* Never made read-only while sending: on Android that drops the keyboard after every message. */}
+            <TextInput accessibilityLabel="Message" multiline value={draft} onChangeText={change} maxLength={10000} blurOnSubmit={false}
+              placeholder="Message" placeholderTextColor={t.tertiary} style={[styles.input,{color:t.ink}]}/>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={sending||empty}
+            accessibilityState={{disabled:sending||empty}} onPress={()=>void send()}
+            style={({pressed})=>[styles.send,{backgroundColor:t.link,opacity:sending?.6:pressed?.85:1}]}>
+            {/* WhatsApp's paper plane, pointing right. */}
+            <Svg width={22} height={22} viewBox="0 0 24 24" style={{marginLeft:3}}><Path d="M3.4 20.4 21 12 3.4 3.6 3.4 10.1 15.5 12 3.4 13.9z" fill={t.onLink}/></Svg>
           </Pressable>
         </View>
-      </View>:null}
+      </View>:<View style={[styles.readOnly,{backgroundColor:t.surface,borderTopColor:t.separator,paddingBottom:12+(keyboardOpen?0:insets.bottom)}]}>
+        <Icon name="eye" size={16} color={t.secondary}/>
+        <Text style={[type.foot,{color:t.secondary,flexShrink:1}]}>You can read this chat, but only its members can reply.</Text>
+      </View>}
     </KeyboardAvoidingView>
-  </SafeAreaView>;
+  </View>;
 }
+
+/** Invisible room at the end of a message for the time (and, on mine, the ticks) in the corner: figure spaces, a fixed width each. */
+const SPACER_THEIRS='\u00A0'+'\u2007'.repeat(7);
+const SPACER_MINE='\u00A0'+'\u2007'.repeat(9);
+
+/** A sender's name colour in a group chat (picked from the sender, so it never changes). */
+const SENDER_COLORS=['#0F7A7E','#B5531A','#6B4BC4','#2E7D32','#AD2E6B','#1E6FB0'];
+
 const styles=StyleSheet.create({
-  safe:{flex:1},content:{padding:spacing.lg,paddingBottom:spacing.xxl,gap:spacing.md,flexGrow:1},
-  info:{fontSize:13,lineHeight:20},
-  bubble:{padding:spacing.md,borderRadius:radius.md,borderWidth:1,gap:5,maxWidth:'90%'},
-  mine:{alignSelf:'flex-end'},theirs:{alignSelf:'flex-start'},
-  sender:{fontSize:12,fontWeight:'800'},message:{fontSize:15,lineHeight:22},time:{fontSize:11},
-  composer:{padding:spacing.md,borderTopWidth:1,gap:spacing.sm},row:{flexDirection:'row',gap:spacing.sm,alignItems:'flex-end'},
-  input:{flex:1,maxHeight:120,minHeight:50,borderRadius:radius.md,borderWidth:1,padding:12,fontSize:15},
-  send:{width:50,height:50,borderRadius:radius.md,alignItems:'center',justifyContent:'center'},
+  safe:{flex:1},
+  header:{flexDirection:'row',alignItems:'center',gap:10,paddingLeft:4,paddingRight:16,paddingBottom:8,borderBottomWidth:StyleSheet.hairlineWidth},
+  back:{width:40,height:44,alignItems:'center',justifyContent:'center'},
+  status:{fontSize:13,lineHeight:17,marginTop:1},
+  list:{paddingHorizontal:8,paddingTop:8,paddingBottom:4},
+  center:{alignItems:'center',marginVertical:8},
+  dayChip:{paddingHorizontal:12,paddingVertical:5,borderRadius:8,boxShadow:'0px 1px 1px 0px rgba(0,0,0,0.08)'},
+  dayText:{fontSize:12.5,lineHeight:16,fontWeight:'600'},
+  note:{flexDirection:'row',gap:6,alignItems:'flex-start',maxWidth:'90%',paddingHorizontal:12,paddingVertical:7,borderRadius:8},
+  noteText:{fontSize:12.5,lineHeight:17,textAlign:'center'},
+  line:{flexDirection:'row'},
+  // Bubbles keep 8 points from the edge for the tail, which pokes out into it.
+  lineMine:{justifyContent:'flex-end',paddingRight:8,paddingLeft:48},
+  lineTheirs:{justifyContent:'flex-start',paddingLeft:8,paddingRight:48},
+  tailMine:{position:'absolute',top:0,right:-8},
+  tailTheirs:{position:'absolute',top:0,left:-8},
+  bubble:{maxWidth:'100%',minWidth:76,borderRadius:10,paddingHorizontal:9,paddingTop:5,paddingBottom:6,boxShadow:'0px 1px 0.5px 0px rgba(0,0,0,0.10)'},
+  sender:{fontSize:13,lineHeight:17,fontWeight:'700',marginBottom:2},
+  body:{fontSize:16,lineHeight:21},
+  removed:{fontStyle:'italic'},
+  spacer:{fontSize:16,color:'transparent'},
+  meta:{position:'absolute',right:8,bottom:6,flexDirection:'row',alignItems:'center',gap:3},
+  time:{fontSize:11.5,lineHeight:13},
+  jump:{position:'absolute',right:12,bottom:10,width:40,height:40,borderRadius:20,alignItems:'center',justifyContent:'center',boxShadow:'0px 2px 6px 0px rgba(0,0,0,0.18)'},
+  alert:{marginHorizontal:12,marginTop:8,padding:10,borderRadius:10},
+  composer:{paddingHorizontal:8,paddingTop:6,gap:6},
+  hint:{alignSelf:'center',fontSize:12.5,lineHeight:16,paddingHorizontal:10,paddingVertical:5,borderRadius:8,overflow:'hidden'},
+  inputRow:{flexDirection:'row',alignItems:'flex-end',gap:6},
+  inputPill:{flex:1,borderRadius:24,minHeight:48,justifyContent:'center',paddingHorizontal:16,boxShadow:'0px 1px 1px 0px rgba(0,0,0,0.08)'},
+  input:{fontSize:16,lineHeight:21,maxHeight:126,paddingTop:Platform.OS==='ios'?13:10,paddingBottom:Platform.OS==='ios'?13:10,includeFontPadding:false,textAlignVertical:'center'},
+  send:{width:48,height:48,borderRadius:24,alignItems:'center',justifyContent:'center'},
+  readOnly:{flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:16,paddingTop:12,borderTopWidth:StyleSheet.hairlineWidth},
 });

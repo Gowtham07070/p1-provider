@@ -16,8 +16,26 @@ export function keyboardBehavior(placement: KeyboardPlacement) {
  */
 export function KeyboardInsetRoot({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   const behavior = keyboardBehavior('root');
+  const backdrop = useKeyboardBackdrop();
   if (!behavior) return <>{children}</>;
-  return <KeyboardAvoidingView behavior={behavior} style={[{ flex: 1 }, style]}>{children}</KeyboardAvoidingView>;
+  return <KeyboardAvoidingView behavior={behavior} style={[{ flex: 1 }, style, backdrop ? { backgroundColor: backdrop } : null]}>{children}</KeyboardAvoidingView>;
+}
+
+/**
+ * While the keyboard opens or closes on Android, the root's own background shows for a moment in the space the keyboard is leaving.
+ * A screen with a background of its own (the chat's wallpaper) sets its colour here while it is open, so that moment shows the same
+ * colour instead of a white (or black) band.
+ */
+let backdropColor: string | null = null;
+const backdropListeners = new Set<(color: string | null) => void>();
+export function setKeyboardBackdrop(color: string | null) {
+  backdropColor = color;
+  backdropListeners.forEach(listener => listener(color));
+}
+function useKeyboardBackdrop() {
+  const [color, setColor] = useState(backdropColor);
+  useEffect(() => { backdropListeners.add(setColor); return () => { backdropListeners.delete(setColor); }; }, []);
+  return color;
 }
 
 /** True while the on-screen keyboard is open. */

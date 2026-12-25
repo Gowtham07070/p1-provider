@@ -1,3 +1,4 @@
+import { businessDetailsComplete, businessDocumentMissing } from './business-details.mjs';
 import type { ProviderSelf } from './provider-profile';
 import type { OwnMediaItem } from './provider-portfolio';
 import type { VerificationDocument } from './provider-verification';
@@ -23,16 +24,17 @@ export function portfolioProgress(items: readonly OwnMediaItem[] | null | undefi
 
 /**
  * How many of the five setup steps are finished, the same five the setup checklist shows:
- * business name, map location, service areas, portfolio photos, and approved documents.
+ * business details (name, what you do, years of experience), map location, service areas, portfolio photos, and approved documents,
+ * including a business document when the partner's experience requires one.
  * Unknown parts count as not finished, never as done.
  */
 export function setupProgress(profile: ProviderSelf | null, records: VerificationDocument[] | null, portfolio: PortfolioProgress | null) {
   const steps = [
-    !!profile?.businessName?.trim(),
+    businessDetailsComplete(profile),
     !!profile && Number.isFinite(profile.latitude) && Number.isFinite(profile.longitude),
     !!profile?.areas?.length,
     portfolio?.done === true,
-    !!records?.length && records.every(r => /APPROVED|VERIFIED/i.test(r.status)),
+    !!records?.length && records.every(r => /APPROVED|VERIFIED/i.test(r.status)) && !businessDocumentMissing(profile?.yearsInBusiness, records),
   ];
   return { done: steps.filter(Boolean).length, total: steps.length };
 }

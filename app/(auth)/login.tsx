@@ -1,24 +1,30 @@
-import { useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Keyboard } from 'react-native';
-import { FormLogo, FormMessage, sentence, useAuthForm, validEmail } from '@/components/auth/AuthForm';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useRef, useState } from 'react';
+import { AccessibilityInfo, Animated, Keyboard, View } from 'react-native';
+import { FormLogo, FormMessage, forgotPasswordHref, useAuthForm, validEmail, verifyEmailHref } from '@/components/auth/AuthForm';
 import { useAuth } from '@/providers/AuthProvider';
-import { ApiError, friendlyError } from '@/services/api';
+import { GENERIC_SIGN_IN as GENERIC, pendingIsFresh, signInFailure, type PendingSignUp } from '@/services/auth-flow.mjs';
+import { pendingSignUp } from '@/services/pending-signup';
 import { Button, Field, Screen } from '@/ui';
 import { useAuthMotion } from '@/ui/AuthMotion';
 
-const GENERIC = 'Something went wrong. Check your details or connection and try again.';
-const RESET_FAILED = 'We couldn’t send a reset link right now. Try again in a few minutes.';
-const RESET_SENT = 'If a partner account uses this email, we’ve sent a password-reset link.';
 type Message = { text: string; tone: 'bad' | 'info' } | null;
 
 export default function Login() {
-  const { signIn, requestPasswordReset } = useAuth();
+  const { signIn } = useAuth();
   const { runAuth, isBusy } = useAuthMotion();
-  const { fade, goBack, scrollRef, scrollToTop } = useAuthForm();
-  const [email, setEmail] = useState('');
+  const { fade, goBack, switchTo, scrollRef, scrollToTop } = useAuthForm();
+  const params = useLocalSearchParams<{ email?: string | string[] }>();
+  const [email, setEmail] = useState(() => (Array.isArray(params.email) ? params.email[0] : params.email) ?? '');
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState<Message>(null);
-  const [resetting, setResetting] = useState(false);
+  // A sign-up on this phone still waiting for its code (kept across restarts): offer to finish it.
+  const [pending, setPending] = useState<PendingSignUp | null>(null);
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    void pendingSignUp.load().then(record => { if (active) setPending(pendingIsFresh(record) ? record : null); });
+    return () => { active = false; };
+  }, []));
   const emailRef = useRef<React.ComponentRef<typeof Field>>(null);
   const passwordRef = useRef<React.ComponentRef<typeof Field>>(null);
 
@@ -38,20 +44,20 @@ export default function Login() {
       scrollToTop,
       task: async () => {
         try { return { ok: true, commit: await signIn(email.trim().toLowerCase(), password) }; }
-        catch (cause) { return { ok: false, message: cause instanceof ApiError && cause.status >= 400 && cause.status < 500 ? sentence(friendlyError(cause)) : GENERIC }; }
+        catch (cause) {
+          // The password was right but the account is still waiting for its e-mailed code: send them to enter it. Keystone's ticket (which keeps
+          // this password) and whether it sent a code just now are already kept on the phone for the code step.
+          const failure = signInFailure(cause, email.trim().toLowerCase());
+          if (failure.kind === 'verify') return { ok: false, message: failure.message, next: verifyEmailHref(failure.pending.email) };
+          return { ok: false, message: failure.message };
+        }
       },
       onError: text => fail(text || GENERIC),
     });
   };
 
-  const reset = async () => {
-    if (resetting || isBusy()) return;
-    if (!validEmail(email)) return fail('Enter a valid business email address.', 'email');
-    setResetting(true);
-    try { await requestPasswordReset(email.trim().toLowerCase()); setMessage({ text: RESET_SENT, tone: 'info' }); void AccessibilityInfo.announceForAccessibility(RESET_SENT); }
-    catch (cause) { fail(cause instanceof ApiError && cause.status >= 400 && cause.status < 500 ? sentence(friendlyError(cause)) : RESET_FAILED); }
-    finally { setResetting(false); }
-  };
+  // The reset screen, with the e-mail typed here filled in. Its link also finishes a sign-up whose code was never entered.
+  const reset = () => switchTo(forgotPasswordHref(validEmail(email) ? email.trim().toLowerCase() : undefined));
 
   return (
     <Screen
@@ -76,7 +82,12 @@ export default function Login() {
         />
       </Animated.View>
       {/* The design leaves this link out of the entrance fade. */}
-      <Button label="Forgot password?" variant="ghost" block={false} busy={resetting} onPress={() => void reset()} style={{ marginTop: 8, alignSelf: 'flex-start' }} />
+      <Button label="Forgot password?" variant="ghost" block={false} onPress={reset} style={{ marginTop: 8, alignSelf: 'flex-start' }} />
+      {pending ? (
+        <View style={{ marginTop: 4, alignSelf: 'flex-start' }}>
+          <Button label={`Finish verifying ${pending.email}`} variant="ghost" icon="mail" block={false} onPress={() => switchTo(verifyEmailHref(pending.email))} />
+        </View>
+      ) : null}
     </Screen>
   );
 }

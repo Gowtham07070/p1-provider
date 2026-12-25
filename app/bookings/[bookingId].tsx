@@ -1,12 +1,13 @@
 import { router as expoRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
-import { Alert, RefreshControl, Text, View } from 'react-native';
+import { useCallback, useRef, useState, type ComponentRef } from 'react';
+import { Alert, RefreshControl, Text, View, type ScrollView } from 'react-native';
+import { DeclineReason } from '@/components/DeclineReason';
 import { useAuth } from '@/providers/AuthProvider';
 import { friendlyError, normalizeApiError } from '@/services/api';
 import { bookings } from '@/services/client';
-import { bookingAdvance, bookingStatus, bookingTotal, bookingWhen, eventLocationText, needsAnswer, respondByText } from '@/services/booking-view.mjs';
+import { bookingAdvance, bookingStatus, bookingTotal, bookingWhen, declineReasonText, eventLocationText, needsAnswer, respondByText } from '@/services/booking-view.mjs';
 import type { Booking } from '@/services/types';
-import { Banner, Button, Cell, FadeIn, Field, Group, Screen, SectionHeading, Skeleton, StateView, Tag, inr, type, useLoadGate, useTokens } from '@/ui';
+import { Banner, Button, Cell, FadeIn, Group, Screen, SectionHeading, Skeleton, StateView, Tag, inr, type, useLoadGate, useTokens, LoadError } from '@/ui';
 
 const router = expoRouter as unknown as { push: (href: string) => void; replace: (href: string) => void; back: () => void; canGoBack: () => boolean };
 const money = (value: string | number | null | undefined) => { const n = Number(value); return value !== null && value !== undefined && value !== '' && Number.isFinite(n) ? inr(n) : null; };
@@ -21,7 +22,11 @@ export default function BookingDetail() {
   const [refreshing, setRefreshing] = useState(false);
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [declineReason, setDeclineReason] = useState('');
+  // Why they are declining: one of the listed reasons, or Other with their own words.
+  const [reasonChoice, setReasonChoice] = useState('');
+  const [ownReason, setOwnReason] = useState('');
+  const declineReason = declineReasonText(reasonChoice, ownReason);
+  const page = useRef<ComponentRef<typeof ScrollView>>(null);
   const submitting = useRef(false);
 
   useFocusEffect(useCallback(() => {
@@ -43,16 +48,16 @@ export default function BookingDetail() {
   const refresh = () => { setRefreshing(true); setReload(count => count + 1); };
   const act = (kind: 'accept' | 'decline') => {
     if (!bookingId || busy || submitting.current) return;
-    const reason = declineReason.trim();
-    if (kind === 'decline' && (reason.length < 3 || reason.length > 2000)) {
-      setError('Enter a reason of at least three characters to decline this request.');
+    const reason = declineReason ?? '';
+    if (kind === 'decline' && !reason) {
+      setError('Choose a reason to decline this request.');
       return;
     }
     Alert.alert(
       kind === 'accept' ? 'Accept this booking?' : 'Decline this booking?',
       kind === 'accept'
         ? 'You commit to this date and price. The booking is confirmed once the customer pays the advance.'
-        : 'The customer is told you can’t take it, with your reason.',
+        : `The customer is told you can’t take it, with your reason: “${reason}”`,
       [
         { text: 'Not now', style: 'cancel' },
         { text: kind === 'accept' ? 'Accept' : 'Decline', style: kind === 'decline' ? 'destructive' : 'default',
@@ -61,7 +66,7 @@ export default function BookingDetail() {
             submitting.current = true; setBusy(true); setError('');
             try {
               const updated = kind === 'accept' ? await bookings.accept(bookingId) : await bookings.decline(bookingId, reason);
-              setData(updated); setDeclineReason(''); refresh();
+              setData(updated); setReasonChoice(''); setOwnReason(''); refresh();
             } catch (cause) {
               setError(friendlyError(cause));
               if (normalizeApiError(cause).status === 409) refresh();
@@ -82,7 +87,7 @@ export default function BookingDetail() {
   const phase = useLoadGate(!data && !error);
   const header = { kind: 'back' as const, backLabel: 'Bookings', onBack: () => (router.canGoBack() ? router.back() : router.replace('/(tabs)/bookings')), title: 'Booking' };
   if (phase !== 'content') return <Screen header={header}>{phase === 'skeleton' ? <FadeIn duration={160}><View style={{ gap: 12, marginTop: 16 }}><Skeleton height={28} width="60%" /><Skeleton height={120} /><Skeleton height={120} /></View></FadeIn> : null}</Screen>;
-  if (!data) return <Screen header={header}><StateView icon="alert" tone="bad" title="Booking unavailable" body={error || 'This booking could not be found.'} actionLabel="Try again" onAction={refresh} /></Screen>;
+  if (!data) return <Screen header={header}><LoadError title="Booking unavailable" error={error} fallback="This booking could not be found." onRetry={refresh} /></Screen>;
 
   const [label, tone] = bookingStatus(data);
   const answer = needsAnswer(data);
@@ -100,7 +105,7 @@ export default function BookingDetail() {
   const amountText = (value: string | number | null | undefined) => <Text style={[type.bodyStrong, { color: t.ink }]}>{money(value) ?? '—'}</Text>;
 
   return (
-    <Screen header={header} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={t.link} colors={[t.link]} />}>
+    <Screen header={header} scrollRef={page} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={t.link} colors={[t.link]} />}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 8 }}>
         <Text accessibilityRole="header" style={[type.title, { color: t.ink, flex: 1 }]}>{agreement?.items?.[0]?.title || 'Booking request'}</Text>
         <Tag label={label} tone={tone} />
@@ -130,9 +135,11 @@ export default function BookingDetail() {
         <SectionHeading title="Your answer" />
         <Text style={[type.sub, { color: t.secondary }]}>Accepting commits your date and price. It isn’t a confirmed booking until the customer pays the advance.</Text>
         <View style={{ marginTop: 14 }}><Button label="Accept booking" onPress={() => act('accept')} busy={busy} disabled={busy} /></View>
-        <Field label="Reason, if you decline" placeholder="Tell the customer why you can’t take it" value={declineReason} onChangeText={setDeclineReason}
-          multiline maxLength={2000} editable={!busy} accessibilityLabel="Reason for declining" />
-        <View style={{ marginTop: 12 }}><Button label="Decline booking" variant="danger" onPress={() => act('decline')} disabled={busy || declineReason.trim().length < 3} /></View>
+        <View style={{ marginTop: 22 }}>
+          <DeclineReason choice={reasonChoice} onChoice={setReasonChoice} typed={ownReason} onTyped={setOwnReason} disabled={busy}
+            onTyping={() => page.current?.scrollToEnd({ animated: true })} />
+        </View>
+        <View style={{ marginTop: 12 }}><Button label="Decline booking" variant="danger" onPress={() => act('decline')} disabled={busy || !declineReason} /></View>
       </> : null}
       {canMessage ? <View style={{ marginTop: 20 }}><Button label="Message the customer" variant="secondary" icon="chat" onPress={() => void message()} busy={busy} disabled={busy} /></View> : null}
     </Screen>

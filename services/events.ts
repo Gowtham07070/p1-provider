@@ -57,7 +57,7 @@ export interface EventAssignment {
 /** Minimal provider-owned offer projection; never contains customer or operational-private fields. */
 export interface ProviderAssignment extends Omit<EventAssignment, 'providerId' | 'respondedAt' | 'responseNote' | 'history' | 'provider' | 'eventService'> {
   createdAt: string;
-  event: Pick<ProviderEvent, 'id' | 'name' | 'eventDate' | 'city'>;
+  event?: Pick<ProviderEvent, 'id' | 'name' | 'eventDate' | 'city'> | null;
   eventService?: Pick<EventService, 'id' | 'title' | 'description'> | null;
   history: Array<Pick<AssignmentHistoryEntry, 'id' | 'previousStatus' | 'nextStatus' | 'createdAt'>>;
 }

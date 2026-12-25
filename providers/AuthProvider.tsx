@@ -5,9 +5,35 @@ import { api, ApiError, clearTokens, onSessionExpired, saveTokens } from '@/serv
 import { disconnectEventRealtime, setEventRealtimeSession } from '@/realtime/events';
 import { disconnectConversations } from '@/realtime/conversations';
 import { eventCache } from '@/services/event-cache';
+import { inviteCache } from '@/services/invite-cache';
+import { businessSnapshot } from '@/services/business-snapshot';
+import { chatCache } from '@/services/chat-cache';
+import { makePending, signInFailure, signUpResponse, ticketFor, verifyNotice, type SignUpResult } from '@/services/auth-flow.mjs';
+import { pendingSignUp } from '@/services/pending-signup';
 
-type User = { id: string; fullName?: string; name?: string; email: string; phone?: string };
-type Auth = { user: User | null; ready: boolean; /** Resolve with a commit that opens the signed-in app, so the sign-in animation can finish first. */ signIn: (email: string, password: string) => Promise<() => void>; register: (body: object) => Promise<() => void>; signOut: () => Promise<void>; requestPasswordReset: (email: string) => Promise<void> };
+type User = { id: string; fullName?: string; name?: string; email: string; phone?: string; emailVerifiedAt?: string | null; phoneVerifiedAt?: string | null; phoneVerifiedVia?: 'SMS' | 'STAFF' | null };
+/** A sign-up waits for its e-mailed code: no session is given until the code is entered (XAPP-0010). */
+export type PendingVerification = SignUpResult;
+type Auth = {
+  user: User | null; ready: boolean;
+  /**
+   * Resolve with a commit that opens the signed-in app, so the sign-in animation can finish first. A correct password on an account still
+   * waiting for its code rejects with EMAIL_NOT_VERIFIED, after the pending sign-up (with Keystone's ticket) has been kept on the phone.
+   */
+  signIn: (email: string, password: string) => Promise<() => void>;
+  /** Creates the pending account and keeps `{ email, signUpTicket, sentAt }` on the phone, so the code step survives a restart. */
+  register: (body: object) => Promise<PendingVerification>;
+  /**
+   * Activates the account with the code (sending the ticket held for this e-mail, which keeps the sign-up password) and resolves with a
+   * commit that opens the signed-in app, as signIn does. `notice` is set when the account was activated without that password.
+   */
+  verifyEmail: (email: string, code: string) => Promise<{ commit: () => void; notice: string | null }>;
+  /** Sends a new code. Keystone refuses during the resend cooldown (429) with a message to show. */
+  requestEmailCode: (email: string) => Promise<void>;
+  /** Reads the signed-in account again (for example after the phone number changed). */
+  refreshUser: () => Promise<void>;
+  signOut: () => Promise<void>; requestPasswordReset: (email: string) => Promise<void>;
+};
 const PROFILE_KEY = 'keystone.profile';
 /** A cold backend can take 20 s+ to answer; giving up at 15 s abandoned sign-ups the server went on to complete. */
 const AUTH_TIMEOUT = 45_000;
@@ -41,8 +67,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (checkLater) void verify();
   };
   useEffect(() => { load(); }, []);
-  useEffect(() => { onSessionExpired(() => { disconnectEventRealtime(); disconnectConversations(); eventCache.clear(); clearPickedFiles(); void SecureStore.deleteItemAsync(PROFILE_KEY); setUser(null); }); return () => onSessionExpired(null); }, []);
-  const establish = async (res: any) => { const access = res.data.accessToken; const refresh = res.data.refreshToken; if (typeof access !== 'string' || typeof refresh !== 'string' || !res.data.user?.id) throw new ApiError('The server returned an invalid session.', 502, 'INVALID_RESPONSE'); disconnectEventRealtime(); disconnectConversations(); eventCache.clear(); await clearTokens(); await saveTokens(access, refresh); await SecureStore.setItemAsync(PROFILE_KEY,JSON.stringify(res.data.user)); const next = res.data.user as User; return () => { setUser(next); setEventRealtimeSession(next.id, access); }; };
-  return <Context.Provider value={{ user, ready, signIn: async (email, password) => establish(await api.post('/auth/login', { email, password }, { timeout: AUTH_TIMEOUT })), register: async (body) => establish(await api.post('/auth/register', { ...body, role: 'PROVIDER' }, { timeout: AUTH_TIMEOUT })), requestPasswordReset: async (email) => { await api.post('/auth/forgot-password', { email }); }, signOut: async () => { try { await api.post('/auth/logout'); } finally { disconnectEventRealtime(); disconnectConversations(); eventCache.clear(); clearPickedFiles(); await clearTokens(); await SecureStore.deleteItemAsync(PROFILE_KEY); setUser(null); } } }}>{children}</Context.Provider>;
+  useEffect(() => { onSessionExpired(() => { disconnectEventRealtime(); disconnectConversations(); eventCache.clear(); inviteCache.clear(); businessSnapshot.clear(); chatCache.clear(); clearPickedFiles(); void SecureStore.deleteItemAsync(PROFILE_KEY); setUser(null); }); return () => onSessionExpired(null); }, []);
+  const establish = async (res: any) => { const access = res.data.accessToken; const refresh = res.data.refreshToken; if (typeof access !== 'string' || typeof refresh !== 'string' || !res.data.user?.id) throw new ApiError('The server returned an invalid session.', 502, 'INVALID_RESPONSE'); disconnectEventRealtime(); disconnectConversations(); eventCache.clear(); inviteCache.clear(); businessSnapshot.clear(); chatCache.clear(); await clearTokens(); await saveTokens(access, refresh); await SecureStore.setItemAsync(PROFILE_KEY,JSON.stringify(res.data.user)); const next = res.data.user as User; return () => { setUser(next); setEventRealtimeSession(next.id, access); }; };
+  const signIn = async (email: string, password: string) => {
+    let response;
+    try { response = await api.post('/auth/login', { email, password }, { timeout: AUTH_TIMEOUT }); }
+    catch (cause) {
+      // The right password on an account still waiting for its code: keep what Keystone gave (the ticket keeps that password) for the code step.
+      const outcome = signInFailure(cause, email);
+      if (outcome.kind === 'verify' && outcome.pending.email) await pendingSignUp.save(makePending(outcome.pending));
+      throw cause;
+    }
+    const commit = await establish(response);
+    // Signed in, so that account no longer waits for a code (it may have been activated by a password reset).
+    if ((await pendingSignUp.load())?.email === email.trim().toLowerCase()) await pendingSignUp.clear();
+    return commit;
+  };
+  return <Context.Provider value={{ user, ready, signIn, register: async (body) => {
+    const { data } = await api.post('/auth/register', { ...body, role: 'PROVIDER' }, { timeout: AUTH_TIMEOUT });
+    // The account is pending until its code is entered, so no session is kept here.
+    const result = signUpResponse(data);
+    if (!result) throw new ApiError('The server returned an invalid sign-up response.', 502, 'INVALID_RESPONSE');
+    await pendingSignUp.save(makePending({ email: result.email, signUpTicket: result.signUpTicket, codeSent: result.emailSent, expiresInMinutes: result.expiresInMinutes }));
+    return result;
+  },
+  verifyEmail: async (email, code) => {
+    const signUpTicket = ticketFor(pendingSignUp.peek() ?? await pendingSignUp.load(), email);
+    const response = await api.post('/auth/email-otp/verify', { email, code, ...(signUpTicket ? { signUpTicket } : {}) }, { timeout: AUTH_TIMEOUT });
+    const commit = await establish(response);
+    await pendingSignUp.clear();
+    return { commit, notice: verifyNotice(response.data) };
+  },
+  requestEmailCode: async (email) => { await api.post('/auth/email-otp/request', { email }, { timeout: AUTH_TIMEOUT }); },
+  refreshUser: verify,
+  requestPasswordReset: async (email) => { await api.post('/auth/forgot-password', { email }); }, signOut: async () => { try { await api.post('/auth/logout'); } finally { disconnectEventRealtime(); disconnectConversations(); eventCache.clear(); inviteCache.clear(); businessSnapshot.clear(); chatCache.clear(); clearPickedFiles(); await clearTokens(); await SecureStore.deleteItemAsync(PROFILE_KEY); setUser(null); } } }}>{children}</Context.Provider>;
 }
 export const useAuth = () => { const value = useContext(Context); if (!value) throw new Error('AuthProvider is required'); return value; };

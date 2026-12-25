@@ -1,29 +1,23 @@
 import { router as expoRouter, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/providers/AuthProvider';
 import { friendlyError } from '@/services/api';
 import { inquiries, leads } from '@/services/client';
 import { eventApi, type EventTask, type ProviderAssignment, type ProviderEvent } from '@/services/events';
 import { eventCache } from '@/services/event-cache';
+import { inviteCache } from '@/services/invite-cache';
 import { NotificationBell } from '@/components/NotificationBell';
-import { providerProfile } from '@/services/provider-profile';
-import { providerVerification } from '@/services/provider-verification';
-import { providerPortfolio } from '@/services/provider-portfolio';
-import { portfolioProgress, setupProgress } from '@/services/setup-progress';
+import { businessSnapshot } from '@/services/business-snapshot';
 import type { Inquiry, LeadInvitation } from '@/services/types';
-import {
-  Banner, Button, Cell, Group, Icon, Loadable, Screen, SectionHeading, Skeleton, Tag, Ticket,
-  dateParts, daysUntil, greeting, shortDate, useTokens,
-} from '@/ui';
+import { Banner, Button, Cell, Group, Icon, Loadable, Screen, SectionHeading, Skeleton, Ticket, dateParts, daysUntil, greeting, shortDate, shadow, useTokens, LoadError } from '@/ui';
 
+import { isOfflineError } from '@/services/network';
 type DashboardData = { inquiries: Inquiry[]; leads: LeadInvitation[]; leadError: boolean; assignments: ProviderAssignment[]; events: ProviderEvent[]; tasks: EventTask[] };
 const router = expoRouter as unknown as { push: (href: string) => void; replace: (href: string) => void };
 const activeEventStatuses = new Set(['CONFIRMED', 'PLANNING', 'IN_PROGRESS']);
 const OPEN_LEAD = ['INVITED', 'VIEWED', 'CLARIFICATION_REQUESTED', 'INTERESTED'];
 
-const snap = (lead: LeadInvitation, key: string) => { const v = lead.requestSnapshot?.[key]; return typeof v === 'string' || typeof v === 'number' ? String(v) : ''; };
-const titleCase = (s: string) => s ? s.charAt(0) + s.slice(1).toLowerCase().replaceAll('_', ' ') : s;
 
 export default function Dashboard() {
   const t = useTokens();
@@ -32,7 +26,10 @@ export default function Dashboard() {
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [reload, setReload] = useState(0);
-  const [business, setBusiness] = useState<{ name: string; live: boolean | null; progress?: { done: number; total: number } } | null>(null);
+  const [business, setBusiness] = useState<{ name: string; live: boolean | null; progress?: { done: number; total: number } } | null>(() => {
+    const cached = businessSnapshot.cached(user?.id);
+    return cached ? { name: cached.name, live: cached.live, progress: cached.progress } : null;
+  });
   const [now, setNow] = useState(() => Date.now());
 
   // Everything on this screen comes from the backend; nothing is estimated.
@@ -50,28 +47,28 @@ export default function Dashboard() {
         const active = events.filter((event) => activeEventStatuses.has(event.status));
         const tasks: EventTask[] = [];
         for (let index = 0; index < active.length; index += 5) { const batch = active.slice(index, index + 5); const lists = await Promise.all(batch.map((event) => eventCache.tasks(accountId, event.id, controller.signal, refreshing))); tasks.push(...lists.flat()); }
-        if (!controller.signal.aborted && accountId === user?.id) setData({ inquiries: inquiryRows, leads: leadResult.rows, leadError: leadResult.error, assignments, events, tasks });
+        if (!controller.signal.aborted && accountId === user?.id) {
+          // Shared with the invitation screens, so opening them from "Your work" slides in drawn.
+          if (!leadResult.error) inviteCache.setList(accountId, leadResult.rows);
+          setData({ inquiries: inquiryRows, leads: leadResult.rows, leadError: leadResult.error, assignments, events, tasks });
+        }
       } catch (e) { if (!controller.signal.aborted) setError(friendlyError(e)); }
       finally { if (!controller.signal.aborted) setRefreshing(false); }
     })();
     return () => controller.abort();
   }, [user?.id, reload]));
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void providerProfile.mine(controller.signal)
-      .then(async mine => {
-        setBusiness({ name: mine.businessName, live: null });
-        const [live, records, photos] = await Promise.all([
-          providerVerification.published(mine.id, controller.signal).catch(() => null),
-          providerVerification.records(mine.id, controller.signal).catch(() => null),
-          providerPortfolio.photos(controller.signal).catch(() => null),
-        ]);
-        if (!controller.signal.aborted) setBusiness({ name: mine.businessName, live, progress: records ? setupProgress(mine, records, portfolioProgress(photos)) : undefined });
-      })
+  // The business overview, shared with the Business tab (which then opens with it already in place). Read again each time Today
+  // opens or is pulled down, so an approval shows without restarting the app.
+  useFocusEffect(useCallback(() => {
+    const owner = user?.id;
+    if (!owner) return undefined;
+    let active = true;
+    businessSnapshot.load(owner, name => { if (active) setBusiness(current => current ?? { name, live: null }); })
+      .then(next => { if (active) setBusiness({ name: next.name, live: next.live, progress: next.progress }); })
       .catch(() => undefined);
-    return () => controller.abort();
-  }, [user?.id]);
+    return () => { active = false; };
+  }, [user?.id, reload]));
 
   const retry = () => { setRefreshing(true); setReload((value) => value + 1); };
 
@@ -79,13 +76,12 @@ export default function Dashboard() {
     if (!data) return null;
     const pendingLeads = data.leads.filter((item) => OPEN_LEAD.includes(item.status) && Date.parse(item.expiresAt) > now)
       .sort((a, b) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt));
-    const pendingAssignments = data.assignments.filter((item) => ['PENDING', 'ASSIGNED'].includes(item.status));
     const activeEvents = data.events.filter((item) => activeEventStatuses.has(item.status));
     const openTasks = data.tasks.filter((item) => !['COMPLETED', 'CANCELLED'].includes(item.status));
     const blocked = openTasks.filter((item) => item.status === 'BLOCKED');
     const next = activeEvents.filter(e => (daysUntil(e.eventDate) ?? -1) >= 0).sort((a, b) => (daysUntil(a.eventDate) ?? 0) - (daysUntil(b.eventDate) ?? 0))[0];
     const job = next ? data.assignments.find(a => a.eventId === next.id && ['ACCEPTED', 'ASSIGNED'].includes(a.status))?.eventService?.title : undefined;
-    return { pendingLeads, pendingAssignments, activeEvents, openTasks, blocked, next, job };
+    return { pendingLeads, activeEvents, openTasks, blocked, next, job };
   }, [data, now]);
 
   const firstName = (user?.name || user?.fullName || '').trim().split(/\s+/)[0];
@@ -108,9 +104,10 @@ export default function Dashboard() {
         ) : null}
       </View>
 
-      {business?.progress && business.progress.done < business.progress.total ? (
+      {/* Only until the business is verified and live. While that is unknown it stays away too, so a verified partner never sees it flash by. */}
+      {business?.live === false && business.progress && business.progress.done < business.progress.total ? (
         <Pressable accessibilityRole="button" accessibilityLabel={`Boost your visibility. ${business.progress.done} of ${business.progress.total} steps complete`} onPress={() => router.push('/(onboarding)')}
-          style={({ pressed }) => [styles.boost, { backgroundColor: pressed ? t.press : t.tint }]}>
+          style={({ pressed }) => [styles.boost, { backgroundColor: pressed ? t.press : t.tint, borderWidth: t.hairline, borderColor: t.edge }]}>
           <View style={[styles.boostIc, { backgroundColor: t.tint }]}><Icon name="sparkle" size={22} color={t.link} /></View>
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 16, lineHeight: 22, fontWeight: '600', color: t.ink }}>Boost your visibility</Text>
@@ -122,32 +119,17 @@ export default function Dashboard() {
       ) : null}
 
       {error && !data ? (
-        <Banner tone="bad" icon="alert" title="Today didn’t load" action={<Button label="Try again" size="sm" variant="secondary" onPress={retry} />}>{error}</Banner>
+        <LoadError title="Today didn’t load" error={error} onRetry={retry} />
       ) : <Loadable loading={!view} skeleton={
         <View accessibilityLabel="Loading your business overview" style={{ gap: 12 }}>
           <Skeleton height={20} width="40%" /><Skeleton height={150} radius={18} /><Skeleton height={20} width="35%" /><Skeleton height={170} radius={24} />
         </View>
       }>{() => !view ? null : <>
         {data?.leadError ? <Banner tone="warn" icon="alert">Lead invitations couldn’t be checked. Open Leads and try again. Everything else here is up to date.</Banner> : null}
-        {error ? <Banner tone="warn" icon="alert">{error}</Banner> : null}
+        {/* Offline is already said by the strip at the top of every page. */}
+        {error && !isOfflineError(error) ? <Banner tone="warn" icon="alert">{error}</Banner> : null}
 
-        <SectionHeading first title="Needs you" trailing={String(view.pendingLeads.length + view.pendingAssignments.length + view.blocked.length)} />
-        {view.pendingLeads.length + view.pendingAssignments.length + view.blocked.length ? (
-          <Group>
-            {view.pendingLeads.slice(0, 3).map(lead => {
-              const hours = Math.max(0, Math.floor((Date.parse(lead.expiresAt) - now) / 3_600_000));
-              const guests = snap(lead, 'guestCount');
-              return <Cell key={lead.id} icon="sparkle" title={`New lead: ${titleCase(snap(lead, 'eventType')) || 'Event'}`}
-                sub={[shortDate(snap(lead, 'eventDate')), snap(lead, 'locality') || snap(lead, 'city'), guests ? `${guests} guests` : ''].filter(Boolean).join(', ')}
-                trailing={<Tag icon="clock" label={hours < 1 ? 'Under 1 h left' : `${hours} h left`} tone={hours < 12 ? 'bad' : 'warn'} />}
-                onPress={() => router.push(`/leads/${lead.id}`)} />;
-            })}
-            {view.pendingAssignments.slice(0, 2).map(item => <Cell key={item.id} icon="briefcase" tone="warn" title={`Job offer: ${item.event.name}`} sub={[item.eventService?.title, shortDate(item.event.eventDate), item.event.city].filter(Boolean).join(', ')} onPress={() => router.push(`/assignments/${item.id}`)} />)}
-            {view.blocked.slice(0, 2).map(task => <Cell key={task.id} icon="alert" tone="bad" title={`Blocked: ${task.title}`} sub={data?.events.find(e => e.id === task.eventId)?.name} onPress={() => router.push(`/events/${task.eventId}/tasks/${task.id}`)} />)}
-          </Group>
-        ) : <Text style={{ fontSize: 15, color: t.secondary }}>You’re all caught up. New leads and job offers show up here.</Text>}
-
-        <SectionHeading title="Next event" actionLabel="All bookings" onAction={() => router.push('/(tabs)/bookings')} />
+        <SectionHeading first title="Next event" actionLabel="All bookings" onAction={() => router.push('/(tabs)/bookings')} />
         {view.next ? (() => {
           const parts = dateParts(view.next.eventDate);
           const days = daysUntil(view.next.eventDate);
@@ -165,10 +147,10 @@ export default function Dashboard() {
               <Button label="Messages" variant="outlineLight" size="sm" block onPress={() => router.push('/(tabs)/messages')} style={{ flex: 1 }} />
             </>}
           />;
-        })() : <View style={[styles.empty, { backgroundColor: t.surface }]}><Icon name="calendar" size={22} color={t.link} /><Text style={{ flex: 1, fontSize: 15, color: t.secondary }}>No confirmed events coming up. Events you’re booked for appear here.</Text></View>}
+        })() : <View style={[styles.empty, { backgroundColor: t.surface, borderWidth: t.hairline, borderColor: t.edge, boxShadow: shadow(t.elevCard) }]}><Icon name="calendar" size={22} color={t.link} /><Text style={{ flex: 1, fontSize: 15, color: t.secondary }}>No confirmed events coming up. Events you’re booked for appear here.</Text></View>}
 
         <SectionHeading title="At a glance" />
-        <View style={[styles.facts, { backgroundColor: t.surface }]}>
+        <View style={[styles.facts, { backgroundColor: t.surface, borderWidth: t.hairline, borderColor: t.edge, boxShadow: shadow(t.elevCard) }]}>
           {[[view.pendingLeads.length, data?.leadError ? 'Leads (unchecked)' : 'Open leads'], [view.activeEvents.length, 'Active events'], [view.openTasks.length, view.blocked.length ? `${view.blocked.length} blocked` : 'Open tasks']].map(([n, label], i) => (
             <View key={String(label)} style={[styles.fact, i > 0 && { borderLeftWidth: 1, borderLeftColor: t.separator }]}>
               <Text style={[styles.factNum, { color: t.ink }]}>{n}</Text>

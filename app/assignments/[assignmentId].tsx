@@ -28,12 +28,13 @@ export default function AssignmentDetailsScreen() {
   const load = useCallback((signal: AbortSignal) => {
     const accountId = user?.id;
     if (!assignmentId || !accountId) { setBusy(false); return; }
-    setBusy(true); setError(''); setAssignment(null); setEvent(null);
+    // A reload keeps what is on screen until the fresh copy arrives: clearing it would blank the page and drop its live updates.
+    setBusy(true); setError('');
     (scope === 'event' ? eventApi.assignment(assignmentId, { signal }) : eventApi.providerAssignment(assignmentId, { signal })).then(async (next) => {
       if (signal.aborted || accountId !== user?.id) return;
       const nextEvent = scope === 'event'
         ? await eventApi.get(next.eventId, { signal })
-        : 'event' in next ? next.event : null;
+        : ('event' in next ? next.event : null) ?? null;
       if (signal.aborted || accountId !== user?.id) return;
       setAssignment(next); setEvent(nextEvent);
     }).catch((e) => { if (!signal.aborted) setError(friendlyError(e)); })
@@ -76,7 +77,7 @@ export default function AssignmentDetailsScreen() {
   return <SafeAreaView style={[s.safe,{backgroundColor:colors.background}]} edges={['top']}>
     <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
       <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.back}><Text style={[s.backText,{color:colors.primary}]}>‹  Back</Text></Pressable>
-      <Text style={[s.eyebrow,{color:colors.gold}]}>ASSIGNMENT DETAILS</Text>
+      <Text style={[s.eyebrow,{color:colors.goldText}]}>ASSIGNMENT DETAILS</Text>
       <Text style={[s.title,{color:colors.text}]}>{event?.name || 'Event assignment'}</Text>
       {event ? <EventText muted>{[event.eventDate ? new Date(event.eventDate).toLocaleDateString() : null, event.city, event.venue].filter(Boolean).join(' · ')}</EventText> : null}
       <EventCard title={assignment.role === 'LEAD_EVENT_MANAGER' ? 'Lead event manager' : assignment.eventService?.title || 'Service provider'} detail={`Assigned ${new Date(assignment.assignedAt).toLocaleDateString()}`} status={assignment.status} />

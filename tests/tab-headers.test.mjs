@@ -45,12 +45,16 @@ test('every main tab carries the bell and a summary strip under its title', asyn
     assert.match(source, /right: ?<NotificationBell( filled)? ?\/>/, `${f} has no bell`);
     assert.match(source, /icon: ?'[a-z]+'/, `${f} has no title icon`);
     assert.doesNotMatch(source, /art: ?\{/, `${f} still has header art`);
+    // Leads, Bookings and Messages filter with a chip row (with counts) under the search instead of a summary strip.
+    if (f === 'enquiries' || f === 'bookings' || f === 'messages') continue;
     assert.match(source, /summary: ?/, `${f} has no summary strip`);
     assert.match(source, /<StatRow>/, `${f} summary is not a stat row`);
   }
   const leads = await read('app/(tabs)/enquiries.tsx');
-  // The lead counters double as quick filters.
-  assert.match(leads, /<StatPill value=\{count\('NEW'\)\} label="New"[^\n]*onPress=\{toggle\('NEW'\)\}/);
+  // Leads filters once, with the chip row under the search; its header carries no duplicate pills.
+  // The filters sit on one line that scrolls sideways.
+  assert.match(leads, /<ChipRow>\s*\{LEAD_FILTERS\.map/);
+  assert.doesNotMatch(leads, /<StatPill/);
 });
 
 test('the Business tab summarises listing status in one word', async () => {
@@ -60,4 +64,178 @@ test('the Business tab summarises listing status in one word', async () => {
   assert.deepEqual(businessStatus({ live: false, records: [{ status: 'IN_REVIEW' }] }), ['In review', 'warn']);
   assert.deepEqual(businessStatus({ live: false, records: [] }), ['Not verified', 'neutral']);
   assert.deepEqual(businessStatus({ live: null, records: null }), ['Checking', 'neutral']);
+});
+
+
+test('Leads groups leads by stage, counts each filter and sorts open leads soonest first', async () => {
+  const view = await import('../services/tab-view.mjs');
+  assert.deepEqual(view.LEAD_FILTERS.map(([key]) => key), ['ALL', 'ACTION', 'ACTIVE', 'BOOKED', 'CLOSED']);
+  assert.equal(view.leadStage('NEW'), 'ACTION');
+  assert.equal(view.leadStage('QUOTATION_PENDING'), 'ACTION');
+  assert.equal(view.leadStage('AWAITING_CUSTOMER'), 'ACTIVE');
+  assert.equal(view.leadStage('CONVERTED'), 'BOOKED');
+  assert.equal(view.leadStage('SOMETHING_NEW'), 'ACTIVE');
+  const rows = [
+    { id: 'a', status: 'NEW', eventDate: '2027-02-01' }, { id: 'b', status: 'QUOTATION_PENDING', eventDate: '2027-01-05' }, { id: 'c', status: 'NEW' },
+    { id: 'd', status: 'CONVERTED', eventDate: '2026-11-01' }, { id: 'e', status: 'CONVERTED', eventDate: '2027-03-01' }, { id: 'f', status: 'CLOSED' },
+  ];
+  assert.deepEqual(view.leadCounts(rows), { ALL: 6, ACTION: 3, ACTIVE: 0, BOOKED: 2, CLOSED: 1 });
+  // Stage order, empty stages left out; open leads soonest first with undated last, booked work latest first.
+  assert.deepEqual(view.leadSections(rows).map(section => [section.key, section.rows.map(row => row.id)]), [['ACTION', ['b', 'a', 'c']], ['BOOKED', ['e', 'd']], ['CLOSED', ['f']]]);
+});
+
+test('the lead invitations card says how many are open and when the first reply is due', async () => {
+  const { invitationSummary } = await import('../services/tab-view.mjs');
+  const now = Date.parse('2026-12-16T00:00:00Z');
+  const at = hours => new Date(now + hours * 3_600_000).toISOString();
+  assert.deepEqual(invitationSummary([{ status: 'INVITED', expiresAt: at(5.5) }, { status: 'VIEWED', expiresAt: at(50) }, { status: 'DECLINED', expiresAt: at(9) }, { status: 'INVITED', expiresAt: at(-1) }], now),
+    { open: 2, text: 'First reply due in 5 hours', urgent: true });
+  assert.deepEqual(invitationSummary([{ status: 'INTERESTED', expiresAt: at(72) }], now), { open: 1, text: 'Reply due in 3 days', urgent: false });
+  assert.equal(invitationSummary([], now).open, 0);
+});
+
+test('the Leads tab is ordered invitations, search, stage filters with counts, then stage sections', async () => {
+  const leads = await read('app/(tabs)/enquiries.tsx');
+  const order = ['title="Lead invitations"', '<Field label="Search leads" hideLabel', '<ChipRow>', '{sections.map(section'].map(mark => leads.indexOf(mark));
+  assert.ok(order.every(at => at > 0), 'a part of the Leads layout is missing');
+  assert.deepEqual([...order].sort((x, y) => x - y), order, 'the Leads layout is out of order');
+  assert.match(leads, /<Chip key=\{value\} label=\{label\} count=\{data \? counts\[value\] : undefined\}/);
+  assert.match(leads, /leadSections\(rows\.slice\(0, shown\)\)/);
+});
+
+test('a lead row shows who and where, and a short event date with the year only when it is not this year', async () => {
+  const { leadWho, leadWhen } = await import('../services/tab-view.mjs');
+  assert.equal(leadWho({ customer: { name: 'Rahul Menon' }, locality: 'Whitefield', city: 'Bengaluru' }), 'Rahul Menon · Whitefield, Bengaluru');
+  assert.equal(leadWho({ city: 'Mysuru' }), 'Mysuru');
+  const now = new Date('2026-12-16T00:00:00Z');
+  assert.equal(leadWhen({ eventDate: '2026-12-24' }, now), '24 Dec');
+  assert.equal(leadWhen({ eventDate: '2027-01-09' }, now), '9 Jan 2027');
+  assert.equal(leadWhen({}, now), '');
+  const leads = await read('app/(tabs)/enquiries.tsx');
+  // The status sits under the text, not beside it, so a long status never squeezes the lead's details.
+  assert.match(leads, /<View style=\{styles\.tag\}><Tag label=\{label\} tone=\{tone\} \/><\/View>/);
+  assert.match(leads, /section\.rows\.map\(item => <LeadRow /);
+});
+
+test('the Business status pills show at once: shared with Today, remembered per account, and never shift the page', async () => {
+  const [loader, business, today, auth] = await Promise.all(['services/business-snapshot.ts', 'app/(tabs)/profile.tsx', 'app/(tabs)/dashboard.tsx', 'providers/AuthProvider.tsx'].map(read));
+  // The photo check starts alongside the profile, not after it, and two screens asking at once share one request.
+  assert.ok(loader.indexOf('providerPortfolio.photos()') < loader.indexOf('providerProfile.mine()'), 'photos should start before the profile answers');
+  assert.match(loader, /if \(pending\) return pending;/);
+  assert.match(loader, /if \(owner !== userId\) \{ owner = userId; last = undefined; pending = null; \}/);
+  // Both screens use it; the Business tab starts from the last figures.
+  assert.match(business, /useState<BusinessSnapshot \| undefined>\(\(\) => businessSnapshot\.cached\(user\?\.id\)\)/);
+  assert.match(today, /businessSnapshot\.load\(owner/);
+  // Placeholders the size of the pills hold their place until the first figures arrive.
+  assert.match(business, /<Skeleton width=\{118\} height=\{32\} radius=\{16\} \/><Skeleton width=\{112\} height=\{32\} radius=\{16\} \/>/);
+  // Signing out, in or a lapsed session forgets it.
+  assert.equal(auth.match(/inviteCache\.clear\(\); businessSnapshot\.clear\(\);/g)?.length, 3);
+});
+
+test('Your quotes groups quotes by stage, counts each filter and reads statuses plainly', async () => {
+  const view = await import('../services/quote-view.mjs');
+  assert.deepEqual(view.QUOTE_FILTERS.map(([key]) => key), ['ALL', 'DRAFT', 'SENT', 'ACCEPTED', 'CLOSED']);
+  assert.equal(view.quoteStage('VIEWED'), 'SENT');
+  assert.equal(view.quoteStage('SUPERSEDED'), 'CLOSED');
+  assert.deepEqual(view.quoteStatus('VIEWED'), ['Seen by customer', 'brand']);
+  assert.deepEqual(view.quoteStatus('SELECTED'), ['Accepted', 'ok']);
+  const rows = [
+    { id: 'a', status: 'DRAFT', createdAt: '2026-12-01' }, { id: 'b', status: 'SENT', createdAt: '2026-12-02' },
+    { id: 'c', status: 'VIEWED', createdAt: '2026-12-05' }, { id: 'd', status: 'REJECTED', createdAt: '2026-11-01' },
+  ];
+  assert.deepEqual(view.quoteCounts(rows), { ALL: 4, DRAFT: 1, SENT: 2, ACCEPTED: 0, CLOSED: 1 });
+  assert.deepEqual(view.quoteSections(rows).map(s => [s.key, s.rows.map(r => r.id)]), [['DRAFT', ['a']], ['SENT', ['c', 'b']], ['CLOSED', ['d']]]);
+  const now = Date.parse('2026-12-16T00:00:00Z');
+  assert.equal(view.quoteValidity({ validUntil: '2027-01-12T00:00:00Z' }, now), 'Valid until 12 Jan');
+  assert.equal(view.quoteMatches({ status: 'VIEWED', label: 'Catering', customer: 'Rahul' }, 'seen'), true);
+  assert.equal(view.quoteMatches({ status: 'DRAFT', label: 'Catering' }, 'wedding'), false);
+});
+
+test('Your quotes follows the standard screen layout and loads with placeholder rows, not a spinner', async () => {
+  const quotes = await read('app/quotations/index.tsx');
+  assert.match(quotes, /<Screen header=\{\{ kind: 'back', backLabel: 'Back', title: 'Your quotes', sub \}\}/);
+  assert.match(quotes, /<Field label="Search quotes" hideLabel/);
+  assert.match(quotes, /<ChipRow>\s*\{QUOTE_FILTERS\.map/);
+  assert.match(quotes, /<Loadable loading=\{!data && !error\} skeleton=\{/);
+  assert.doesNotMatch(quotes, /<Loading |ScreenHeader|BackLink|FilterChip/);
+});
+
+test('Assignments groups work by stage and reads statuses and jobs plainly', async () => {
+  const view = await import('../services/assignment-view.mjs');
+  assert.deepEqual(view.ASSIGNMENT_FILTERS.map(([key]) => key), ['ALL', 'ACTION', 'ACCEPTED', 'DONE', 'CLOSED']);
+  assert.equal(view.assignmentStage('ASSIGNED'), 'ACTION');
+  assert.equal(view.assignmentStage('REPLACED'), 'CLOSED');
+  assert.deepEqual(view.assignmentStatus('PENDING'), ['New offer', 'warn']);
+  assert.deepEqual(view.assignmentStatus('REPLACED'), ['Given to another partner', 'neutral']);
+  assert.equal(view.assignmentJob({ eventService: { title: 'Stage decor' } }), 'Stage decor');
+  assert.equal(view.assignmentJob({ role: 'LEAD_EVENT_MANAGER' }), 'Lead event manager');
+  const rows = [
+    { id: 'a', status: 'PENDING', event: { eventDate: '2027-02-01' } }, { id: 'b', status: 'ASSIGNED', event: { eventDate: '2027-01-05' } },
+    { id: 'c', status: 'ACCEPTED', event: {} }, { id: 'd', status: 'COMPLETED', event: { eventDate: '2026-10-01' } }, { id: 'e', status: 'COMPLETED', event: { eventDate: '2026-11-01' } },
+  ];
+  assert.deepEqual(view.assignmentCounts(rows), { ALL: 5, ACTION: 2, ACCEPTED: 1, DONE: 2, CLOSED: 0 });
+  assert.deepEqual(view.assignmentSections(rows).map(s => [s.key, s.rows.map(r => r.id)]), [['ACTION', ['b', 'a']], ['ACCEPTED', ['c']], ['DONE', ['e', 'd']]]);
+  assert.equal(view.assignmentMatches({ status: 'PENDING', event: { name: 'Rao wedding' } }, 'new offer'), true);
+});
+
+test('Assignments follows the standard screen layout and loads with placeholder rows, not a spinner', async () => {
+  const screen = await read('app/assignments/index.tsx');
+  assert.match(screen, /<Screen header=\{\{ kind: 'back', backLabel: 'Back', title: 'Assignments', sub \}\}/);
+  assert.match(screen, /<Field label="Search assignments" hideLabel/);
+  assert.match(screen, /<ChipRow>\s*\{ASSIGNMENT_FILTERS\.map/);
+  assert.match(screen, /<Loadable loading=\{!data && !error\} skeleton=\{/);
+  assert.match(screen, /useEventRealtime\(user\?\.id/);
+  assert.doesNotMatch(screen, /<Loading |ScreenHeader|BackLink|FilterChip/);
+});
+
+test('Tasks groups work in the order it is done and says deadlines in words', async () => {
+  const view = await import('../services/task-view.mjs');
+  assert.deepEqual(view.TASK_FILTERS.map(([key]) => key), ['ALL', 'BLOCKED', 'DOING', 'TODO', 'DONE', 'CANCELLED']);
+  assert.deepEqual(view.taskStatus('BLOCKED'), ['Blocked', 'bad']);
+  const now = new Date(2026, 11, 16, 8, 0);
+  const at = (d, h = 10) => new Date(2026, 11, d, h, 0).toISOString();
+  assert.deepEqual(view.taskDue({ status: 'PENDING', dueAt: at(15) }, now), { text: 'Overdue (was due 15 Dec)', tone: 'bad' });
+  assert.deepEqual(view.taskDue({ status: 'PENDING', dueAt: at(17) }, now), { text: 'Due tomorrow', tone: 'warn' });
+  assert.equal(view.taskDue({ status: 'PENDING' }, now).text, 'No deadline');
+  assert.equal(view.taskDue({ status: 'CANCELLED', dueAt: at(15) }, now).text, '');
+  const rows = [
+    { task: { id: 'a', status: 'PENDING', dueAt: at(20) } }, { task: { id: 'b', status: 'PENDING', dueAt: at(18) } }, { task: { id: 'c', status: 'PENDING' } },
+    { task: { id: 'd', status: 'BLOCKED' } }, { task: { id: 'e', status: 'COMPLETED', completedAt: at(10) } }, { task: { id: 'f', status: 'COMPLETED', completedAt: at(12) } },
+  ];
+  assert.deepEqual(view.taskCounts(rows), { ALL: 6, BLOCKED: 1, DOING: 0, TODO: 3, DONE: 2, CANCELLED: 0 });
+  assert.deepEqual(view.taskSections(rows).map(s => [s.key, s.rows.map(r => r.task.id)]), [['BLOCKED', ['d']], ['TODO', ['b', 'a', 'c']], ['DONE', ['f', 'e']]]);
+});
+
+test('Tasks follows the standard screen layout and loads with placeholder rows, not a spinner', async () => {
+  const screen = await read('app/tasks.tsx');
+  assert.match(screen, /<Screen header=\{\{ kind: 'back', backLabel: 'Back', title: 'Tasks', sub \}\}/);
+  assert.match(screen, /<Field label="Search tasks" hideLabel/);
+  assert.match(screen, /<ChipRow>\s*\{TASK_FILTERS\.map/);
+  assert.match(screen, /<Loadable loading=\{!data && !error\} skeleton=\{/);
+  assert.match(screen, /useEventRealtime\(user\?\.id/);
+  assert.doesNotMatch(screen, /<Loading |ScreenHeader|BackLink|FilterChip/);
+});
+
+test('Bookings is laid out like Leads: search, group filters with counts, grouped rows with the status beneath', async () => {
+  const screen = await read('app/(tabs)/bookings.tsx');
+  assert.match(screen, /<Field label="Search bookings" hideLabel/);
+  assert.match(screen, /<ChipRow>\s*\{BOOKING_FILTERS\.map/);
+  assert.doesNotMatch(screen, /<StatPill/);
+  assert.match(screen, /<View style=\{styles\.tag\}><Tag label=\{label\} tone=\{tone\} \/><\/View>/);
+  // No "Related" section: quotes are reached from Today and Business.
+  assert.doesNotMatch(screen, /title="Related"|title="Your quotes"/);
+  const view = await import('../services/booking-view.mjs');
+  assert.deepEqual(view.BOOKING_FILTERS.map(([key]) => key), ['ALL', 'answer', 'upcoming', 'past']);
+  assert.equal(view.bookingTitle({ agreementSnapshot: { items: [{ title: 'Wedding decor' }] } }), 'Wedding decor');
+  assert.equal(view.bookingTitle({}), 'Booking request');
+  assert.equal(view.bookingWho({ customer: { name: 'Meera' }, city: 'Bengaluru' }), 'Meera · Bengaluru');
+  assert.equal(view.bookingMatches({ status: 'CONFIRMED', customer: { name: 'Meera' } }, 'confirmed'), true);
+  assert.equal(view.bookingMatches({ status: 'CONFIRMED' }, 'mysuru'), false);
+});
+
+test('a lead is titled by its category, else its event type in words', async () => {
+  const { leadTitle } = await import('../services/tab-view.mjs');
+  assert.equal(leadTitle({ category: { name: 'Wedding decor' }, eventType: 'WEDDING' }), 'Wedding decor');
+  assert.equal(leadTitle({ eventType: 'BIRTHDAY_PARTY' }), 'Birthday party');
+  assert.equal(leadTitle({}), 'Event enquiry');
 });

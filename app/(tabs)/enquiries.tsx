@@ -1,24 +1,28 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshControl, View } from 'react-native';
+import { Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { NotificationBell } from '@/components/NotificationBell';
 import { useAuth } from '@/providers/AuthProvider';
 import { friendlyError } from '@/services/api';
-import { inquiries } from '@/services/client';
-import { LEAD_FILTERS, leadMatches, leadStatus, leadSummary } from '@/services/tab-view.mjs';
-import type { Inquiry } from '@/services/types';
-import { Banner, Button, Cell, Chip, ChipRow, Field, Group, Loadable, Screen, SectionHeading, Skeleton, StateView, StatPill, StatRow, Tag, categoryIcon, useTokens } from '@/ui';
+import { inquiries, leads } from '@/services/client';
+import { inviteCache } from '@/services/invite-cache';
+import { LEAD_FILTERS, invitationSummary, leadCounts, leadMatches, leadSections, leadStage, leadStatus, leadSummary, leadTitle, leadWhen, leadWho } from '@/services/tab-view.mjs';
+import type { Inquiry, LeadInvitation } from '@/services/types';
+import { Banner, Button, Cell, Chip, ChipRow, Field, Group, Icon, Loadable, Screen, SectionHeading, Skeleton, StateView, Tag, categoryIcon, type, useTokens, LoadError } from '@/ui';
 
 const PAGE = 30;
 
 /**
- * Leads (v2): customer enquiries linked to this partner, with a way into Keystone's lead invitations, a search and status filters.
- * The server returns only this partner's enquiries.
+ * Leads (v2), top to bottom: lead invitations (new requests from Keystone, which expire, so they come first with a count), a search,
+ * one filter per stage with its count, then the leads grouped by stage: what needs the partner now, what is moving along, booked work
+ * and closed leads. The server returns only this partner's enquiries and invitations.
  */
 export default function Leads() {
   const t = useTokens();
   const { user } = useAuth();
   const [data, setData] = useState<Inquiry[]>();
+  // Invitations load alongside (undefined while checking, null if the check failed: the card still opens the full list).
+  const [invites, setInvites] = useState<LeadInvitation[] | null | undefined>(() => inviteCache.list(user?.id));
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('ALL');
   const [error, setError] = useState('');
@@ -32,6 +36,11 @@ export default function Leads() {
     const owner = user?.id;
     if (!owner) return () => controller.abort();
     setError('');
+    const cachedInvites = inviteCache.list(owner);
+    if (cachedInvites) setInvites(cachedInvites);
+    leads.list({ signal: controller.signal })
+      .then(rows => { if (!controller.signal.aborted && owner === user?.id) { inviteCache.setList(owner, rows); setInvites(rows); } })
+      .catch(() => { if (!controller.signal.aborted) setInvites(null); });
     inquiries.list({ signal: controller.signal })
       .then(rows => { if (!controller.signal.aborted && owner === user?.id) setData(rows); })
       .catch(cause => { if (!controller.signal.aborted) setError(friendlyError(cause)); })
@@ -40,69 +49,107 @@ export default function Leads() {
   }, [user?.id, reload]));
 
   const retry = () => { setRefreshing(true); setReload(n => n + 1); };
-  const rows = useMemo(() => (data ?? []).filter(item => (filter === 'ALL' || item.status === filter) && leadMatches(item, search)), [data, filter, search]);
+  const searched = useMemo(() => (data ?? []).filter(item => leadMatches(item, search)), [data, search]);
+  const counts = useMemo(() => leadCounts(searched), [searched]);
+  // In stage order (needs action, in progress, booked, closed), so the step-by-step cap below cuts from the end of the list.
+  const rows = useMemo(() => leadSections(searched.filter(item => filter === 'ALL' || leadStage(item.status) === filter)).flatMap(section => section.rows), [searched, filter]);
+  const sections = useMemo(() => leadSections(rows.slice(0, shown)), [rows, shown]);
   useEffect(() => setShown(PAGE), [filter, search]);
   const filtered = filter !== 'ALL' || !!search.trim();
-  const count = (status: string) => (data ?? []).filter(item => item.status === status).length;
-  const toggle = (status: string) => () => setFilter(current => (current === status ? 'ALL' : status));
+  const toDo = useMemo(() => leadCounts(data ?? []).ACTION, [data]);
+  const invitation = invites ? invitationSummary(invites) : null;
+  const invitationSub = invites === undefined ? 'Checking for new requests…' : invitation ? invitation.text : 'Couldn’t check just now. Open to try again.';
 
   return (
-    <Screen tabs header={{ kind: 'root', title: 'Leads', sub: 'Requests for your business', right: <NotificationBell filled />, icon: 'sparkle',
-      summary: data ? (
-        <StatRow>
-          <StatPill value={count('NEW')} label="New" icon="sparkle" selected={filter === 'NEW'} onPress={toggle('NEW')} />
-          <StatPill value={count('QUOTATION_PENDING')} label="Quote pending" tone="warn" selected={filter === 'QUOTATION_PENDING'} onPress={toggle('QUOTATION_PENDING')} />
-          <StatPill value={data.length} label="All" tone="neutral" selected={filter === 'ALL'} onPress={() => setFilter('ALL')} />
-        </StatRow>
-      ) : undefined }}
+    <Screen tabs header={{ kind: 'root', title: 'Leads', sub: toDo ? `${toDo} ${toDo === 1 ? 'lead needs' : 'leads need'} your action` : 'Requests for your business', right: <NotificationBell filled />, icon: 'sparkle' }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={retry} tintColor={t.link} colors={[t.link]} />}>
       <Group>
-        <Cell icon="sparkle" title="Lead invitations" sub="New requests Keystone matched to your business" chevron onPress={() => router.push('/leads' as never)} />
+        <Cell icon="sparkle" tone={invitation?.urgent ? 'warn' : 'brand'} title="Lead invitations" sub={invitationSub} chevron onPress={() => router.push('/leads' as never)}
+          trailing={invitation?.open ? <Tag label={`${invitation.open} new`} tone={invitation.urgent ? 'warn' : 'brand'} /> : undefined} />
       </Group>
 
-      <View style={{ marginTop: 16 }}>
-        <Field label="Search leads" leadingIcon="search" value={search} onChangeText={setSearch} placeholder="Customer, place or requirement"
+      <View style={{ marginTop: 20 }}>
+        <Field label="Search leads" hideLabel leadingIcon="search" value={search} onChangeText={setSearch} placeholder="Search name, place or need"
           returnKeyType="search" autoCorrect={false} clearButtonMode="while-editing" />
       </View>
-      <View style={{ marginTop: 4 }}>
+      {/* The stage filters sit on one line that scrolls sideways (running to the screen edges), each with how many leads it holds. */}
+      <View style={{ marginTop: 10 }}>
         <ChipRow>
-          {LEAD_FILTERS.map(([value, label]) => <Chip key={value} label={label} selected={filter === value} onPress={() => setFilter(value)} />)}
+          {LEAD_FILTERS.map(([value, label]) => <Chip key={value} label={label} count={data ? counts[value] : undefined} selected={filter === value} onPress={() => setFilter(value)} />)}
         </ChipRow>
       </View>
 
       <Loadable loading={!data && !error} skeleton={
         <View style={{ gap: 12, marginTop: 20 }}><Skeleton height={68} radius={14} /><Skeleton height={68} radius={14} /><Skeleton height={68} radius={14} /></View>
       }>{() => !data ? (
-        <StateView icon="alert" tone="bad" title="Leads didn’t load" body={error} actionLabel="Try again" onAction={retry} />
+        <LoadError title="Leads didn’t load" error={error} onRetry={retry} />
       ) : (
         <>
           {error ? <View style={{ marginTop: 16 }}><Banner tone="warn" icon="alert">{error}</Banner></View> : null}
           {rows.length ? (
             <>
-              <SectionHeading title={filtered ? 'Matching leads' : 'Your leads'} trailing={String(rows.length)} />
-              <Group>
-                {rows.slice(0, shown).map(item => {
-                  const [label, tone] = leadStatus(item.status);
-                  const title = item.category?.name || 'Event enquiry';
-                  const summary = leadSummary(item);
-                  const sub = [summary, item.requirements?.trim() ? item.requirements.trim().replace(/\s+/g, ' ').slice(0, 90) : null].filter(Boolean).join('\n');
-                  return <Cell key={item.id} icon={categoryIcon(title)} title={title} sub={sub || undefined}
-                    trailing={<Tag label={label} tone={tone} />} accessibilityLabel={`${title}, ${label}. ${summary}`}
-                    onPress={() => router.push(`/enquiries/${encodeURIComponent(item.id)}` as never)} />;
-                })}
-              </Group>
+              {sections.map(section => (
+                <View key={section.key}>
+                  <SectionHeading title={section.label} trailing={String(counts[section.key])} />
+                  <Group>
+                    {section.rows.map(item => <LeadRow key={item.id} item={item} stage={section.key} />)}
+                  </Group>
+                </View>
+              ))}
               {rows.length > shown ? <View style={{ marginTop: 14 }}>
                 <Button label={`Show more leads (${rows.length - shown} left)`} variant="secondary" onPress={() => setShown(n => n + PAGE)} />
               </View> : null}
             </>
+          ) : filtered ? (
+            <StateView icon="search" title="No matching leads" body="Try another search, or pick a different stage." actionLabel="Clear search and filters" onAction={() => { setFilter('ALL'); setSearch(''); }} />
           ) : (
-            <StateView icon="doc" title={filtered ? 'No matching leads' : 'No leads yet'}
-              body={filtered ? 'Change the search or pick another status.' : 'Customer enquiries linked to your business show up here. New ones Keystone matches to you arrive as lead invitations.'}
-              actionLabel={filtered ? 'Clear filters' : 'Open lead invitations'}
-              onAction={filtered ? () => { setFilter('ALL'); setSearch(''); } : () => router.push('/leads' as never)} />
+            <StateView icon="doc" title="No leads yet" body="When a customer enquiry is linked to your business it shows up here. New requests from Keystone arrive first as lead invitations, above." />
           )}
         </>
       )}</Loadable>
     </Screen>
   );
 }
+
+/**
+ * One lead: what it is with the event date on the right, who and where, the customer's need on one line, and the exact status as a
+ * tag underneath, so long statuses never squeeze the text.
+ */
+function LeadRow({ item, stage }: { item: Inquiry; stage: string }) {
+  const t = useTokens();
+  const [label, tone] = leadStatus(item.status);
+  const title = leadTitle(item);
+  const who = leadWho(item);
+  const when = leadWhen(item);
+  const need = item.requirements?.trim().replace(/\s+/g, ' ') ?? '';
+  const [bg, fg] = stage === 'ACTION' ? [t.warningBg, t.warning] : stage === 'BOOKED' ? [t.successBg, t.success] : [t.tint, t.link];
+  return (
+    <Pressable onPress={() => router.push(`/enquiries/${encodeURIComponent(item.id)}` as never)} accessibilityRole="button"
+      accessibilityLabel={`${title}, ${label}. ${leadSummary(item)}`}>
+      {({ pressed }) => (
+        <View style={[styles.row, pressed && { backgroundColor: t.press }]}>
+          <View style={[styles.icon, { backgroundColor: bg }]}><Icon name={categoryIcon(title)} size={20} color={fg} /></View>
+          <View style={styles.body}>
+            <View style={styles.top}>
+              <Text numberOfLines={1} style={[type.bodyStrong, styles.title, { color: t.ink }]}>{title}</Text>
+              {when ? <Text style={[type.sub, { color: t.secondary, fontWeight: '600' }]}>{when}</Text> : null}
+            </View>
+            {who ? <Text numberOfLines={1} style={[type.sub, { color: t.secondary, marginTop: 2 }]}>{who}</Text> : null}
+            {need ? <Text numberOfLines={1} style={[type.sub, { color: t.tertiary, marginTop: 1 }]}>{need}</Text> : null}
+            <View style={styles.tag}><Tag label={label} tone={tone} /></View>
+          </View>
+          <Icon name="chev" size={18} color={t.tertiary} strokeWidth={2.2} />
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14 },
+  icon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start', marginTop: 2 },
+  body: { flex: 1, minWidth: 0 },
+  top: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  title: { flex: 1, minWidth: 0 },
+  tag: { flexDirection: 'row', marginTop: 8 },
+});

@@ -1,13 +1,12 @@
 import { useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Keyboard, Linking, Text } from 'react-native';
-import { FormLogo, FormMessage, sentence, useAuthForm, validEmail } from '@/components/auth/AuthForm';
+import { AccessibilityInfo, Animated, Keyboard, Linking, Text, View } from 'react-native';
+import { FormLogo, FormMessage, forgotPasswordHref, loginHref, useAuthForm, validEmail, verifyEmailHref } from '@/components/auth/AuthForm';
 import { useAuth } from '@/providers/AuthProvider';
-import { ApiError, friendlyError } from '@/services/api';
+import { GENERIC_SIGN_UP as GENERIC, signUpFailure, signUpHeadline } from '@/services/auth-flow.mjs';
 import { Button, Field, Screen, useTokens } from '@/ui';
 import { useAuthMotion } from '@/ui/AuthMotion';
 
 const TERMS_URL = process.env.EXPO_PUBLIC_PARTNER_TERMS_URL;
-const GENERIC = 'We couldn’t create your partner account. Check your connection and try again.';
 type Key = 'fullName' | 'businessName' | 'email' | 'phone' | 'password' | 'confirm';
 type Form = Record<Key, string>;
 
@@ -35,15 +34,18 @@ export default function Register() {
   const t = useTokens();
   const { register: signup } = useAuth();
   const { runAuth, isBusy } = useAuthMotion();
-  const { fade, goBack, scrollRef, scrollToTop } = useAuthForm();
+  const { fade, goBack, switchTo, scrollRef, scrollToTop } = useAuthForm();
   const [form, setForm] = useState<Form>({ fullName: '', businessName: '', email: '', phone: '', password: '', confirm: '' });
   const [message, setMessage] = useState('');
+  // An account already uses this e-mail or number: offer Sign in and Forgot password beside the message.
+  const [existing, setExisting] = useState(false);
+  const actionsRef = useRef<string[]>([]);
   const refs: Record<Key, React.RefObject<React.ComponentRef<typeof Field> | null>> = {
     fullName: useRef(null), businessName: useRef(null), email: useRef(null), phone: useRef(null), password: useRef(null), confirm: useRef(null),
   };
-  const set = (key: Key) => (value: string) => { setForm(f => ({ ...f, [key]: key === 'phone' ? formatMobile(value) : value })); setMessage(''); };
-  const fail = (text: string, key?: Key) => {
-    setMessage(text);
+  const set = (key: Key) => (value: string) => { setForm(f => ({ ...f, [key]: key === 'phone' ? formatMobile(value) : value })); setMessage(''); setExisting(false); };
+  const fail = (text: string, key?: Key, offerSignIn = false) => {
+    setMessage(text); setExisting(offerSignIn);
     void AccessibilityInfo.announceForAccessibility(text);
     if (key) refs[key].current?.focus();
   };
@@ -52,21 +54,26 @@ export default function Register() {
     if (isBusy()) return;
     const problem = check(form);
     if (problem) return fail(...problem);
-    setMessage(''); Keyboard.dismiss();
+    setMessage(''); setExisting(false); Keyboard.dismiss();
     runAuth({
       mode: 'join',
       scrollToTop,
       task: async () => {
+        actionsRef.current = [];
         try {
-          const commit = await signup({ name: form.fullName.trim(), businessName: form.businessName.trim(), email: form.email.trim().toLowerCase(), phone: form.phone.replace(/\s/g, ''), password: form.password, confirmPassword: form.confirm });
-          return { ok: true, commit };
+          // The account is created pending: a code has been e-mailed (or could not be, emailSent false), and the app asks for it before anyone is signed in.
+          const pending = await signup({ name: form.fullName.trim(), businessName: form.businessName.trim(), email: form.email.trim().toLowerCase(), phone: form.phone.replace(/\s/g, ''), password: form.password, confirmPassword: form.confirm });
+          return { ok: true, commit: () => undefined, next: verifyEmailHref(pending.email), headline: signUpHeadline(pending) };
         } catch (cause) {
-          return { ok: false, message: cause instanceof ApiError && cause.status >= 400 && cause.status < 500 ? sentence(friendlyError(cause)) : GENERIC };
+          const failure = signUpFailure(cause);
+          actionsRef.current = failure.actions;
+          return { ok: false, message: failure.message };
         }
       },
-      onError: text => fail(text || GENERIC),
+      onError: text => fail(text || GENERIC, undefined, actionsRef.current.includes('signin')),
     });
   };
+  const typedEmail = validEmail(form.email) ? form.email.trim().toLowerCase() : undefined;
 
   return (
     <Screen
@@ -82,7 +89,12 @@ export default function Register() {
     >
       <FormLogo />
       <Animated.View style={{ opacity: fade }}>
-        <FormMessage message={message} />
+        <FormMessage message={message} action={existing ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <Button label="Sign in" size="sm" variant="secondary" block={false} onPress={() => switchTo(loginHref(typedEmail))} />
+            <Button label="Forgot password" size="sm" variant="ghost" block={false} onPress={() => switchTo(forgotPasswordHref(typedEmail))} />
+          </View>
+        ) : undefined} />
         <Field ref={refs.fullName} label="Your name" value={form.fullName} onChangeText={set('fullName')} maxLength={120} autoComplete="name" textContentType="name" autoCapitalize="words" returnKeyType="next" onSubmitEditing={() => refs.businessName.current?.focus()} />
         <Field ref={refs.businessName} label="Business name" value={form.businessName} onChangeText={set('businessName')} maxLength={120} autoCapitalize="words" returnKeyType="next" onSubmitEditing={() => refs.email.current?.focus()} />
         <Field ref={refs.email} label="Business email" value={form.email} onChangeText={set('email')} keyboardType="email-address" autoCapitalize="none" autoComplete="email" textContentType="emailAddress" returnKeyType="next" onSubmitEditing={() => refs.phone.current?.focus()} />

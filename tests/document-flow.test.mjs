@@ -103,3 +103,33 @@ test('photos sent together are numbered; a single photo keeps the title as typed
   assert.equal(portfolioItemTitle(long, 9, 10).length, 140);
   assert.ok(portfolioItemTitle(long, 9, 10).endsWith(' 10'));
 });
+
+test('several documents go together, and each needs its own type before sending', async () => {
+  const { MAX_DOCUMENT_BATCH, DOCUMENT_PICKER_TYPES, documentsProblem, pickedKey } = await import('../services/document-flow.mjs');
+  assert.equal(MAX_DOCUMENT_BATCH, 5);
+  assert.deepEqual([...DOCUMENT_PICKER_TYPES], ['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);
+  const gst = { name: 'gst.pdf', size: 1200 }, reg = { name: 'registration.jpg', size: 900 };
+  assert.equal(pickedKey(gst), 'gst.pdf|1200');
+  assert.match(documentsProblem([], {}), /Choose a document/);
+  assert.match(documentsProblem([gst], {}), /Choose what this document is/);
+  assert.match(documentsProblem([gst, reg], { [pickedKey(gst)]: 'GST_CERTIFICATE' }), /Choose what registration\.jpg is/);
+  assert.match(documentsProblem([gst, reg, { name: 'x.pdf', size: 1 }], { [pickedKey(gst)]: 'GST_CERTIFICATE' }), /each document is \(2 left\)/);
+  assert.equal(documentsProblem([gst, reg], { [pickedKey(gst)]: 'GST_CERTIFICATE', [pickedKey(reg)]: 'BUSINESS_REGISTRATION' }), null);
+  assert.match(documentsProblem([gst], { [pickedKey(gst)]: 'PASSPORT' }), /Choose what this document is/, 'only known types count');
+});
+
+test('the document upload uses the shared screen parts, not the older cards', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const page = await readFile(new URL('../app/(onboarding)/media.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(page, /SafeAreaView|ScreenHeader|StatusBadge|1\. What are you uploading\?|‹ Back/);
+  assert.match(page, /title:intent\.replacing\?`Replace \$\{documentTypeLabel\(intent\.documentType\)\.toLowerCase\(\)\}`:'Upload documents'/);
+  // Documents are added by type: tap the type, pick its file, and the file is labelled with that type.
+  assert.match(page, /const pick=async\(presetType\?:string\)=>\{/);
+  assert.match(page, /if\(presetType\)setDocTypes\(/);
+  // One card per document type, each saying what counts and holding its own files, with a large Choose file button.
+  assert.match(page, /onPress=\{\(\)=>void pick\(intent\.replacing\?undefined:value\)\}/);
+  assert.match(page, /const own=rows\.filter\(/);
+  assert.match(page, /\{added\?'Add another file':'Choose file'\}/);
+  assert.match(page, /GST_CERTIFICATE:'Your GST certificate'/);
+  assert.doesNotMatch(page, /Choose files first|What is this document\?|chooseType/, 'there is no files-first route any more');
+});

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Overrides react-native-screens' rns_ios_from_right_background_close (which uses the short system time, about 200 ms): every part of the slide, in and out, runs
+     the same 320 ms on the same easing, so going back feels as calm as going in and the two screens move in step. -->
+<translate xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="@integer/keystone_screen_transition_ms"
+    android:interpolator="@android:interpolator/fast_out_slow_in"
+    android:fromXDelta="-30%"
+    android:toXDelta="0%" />

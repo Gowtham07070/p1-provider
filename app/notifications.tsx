@@ -5,8 +5,9 @@ import { useAuth } from '@/providers/AuthProvider';
 import { friendlyError } from '@/services/api';
 import { iconFor, routeForTarget, timeAgo, toneFor } from '@/services/notification-view.mjs';
 import { notifications, type PartnerNotification } from '@/services/notifications';
-import { Banner, Button, Cell, Group, Loadable, Screen, Skeleton, StateView, useTokens } from '@/ui';
+import { Banner, Button, Cell, Group, Loadable, Screen, Skeleton, StateView, useTokens, LoadError } from '@/ui';
 
+import { isOfflineError } from '@/services/network';
 /**
  * The partner's notifications, newest first. Unread ones are marked with a dot. Tapping one marks it read and opens the screen it is
  * about, when the partner app has one. Pull to refresh; "Mark all read" in the header; more load at the end of the list.
@@ -86,7 +87,8 @@ export default function Notifications() {
       }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={t.link} colors={[t.link]} />}
     >
-      {error ? <Banner tone="bad" icon="alert" title="Notifications didn’t load" action={<Button label="Try again" size="sm" variant="secondary" onPress={refresh} />}>{error}</Banner> : null}
+      {error && !items ? <LoadError title="Notifications didn’t load" error={error} onRetry={refresh} />
+        : error && !isOfflineError(error) ? <Banner tone="bad" icon="alert" title="Notifications didn’t load" action={<Button label="Try again" size="sm" variant="secondary" onPress={refresh} />}>{error}</Banner> : null}
       <Loadable loading={!items && !error} skeleton={
         <View style={{ gap: 12 }} accessibilityLabel="Loading notifications"><Skeleton height={68} radius={14} /><Skeleton height={68} radius={14} /><Skeleton height={68} radius={14} /></View>
       }>{() => items && !items.length ? (

@@ -15,3 +15,13 @@ export declare function bookingAdvance(booking: BookingViewLike | null | undefin
 export declare function groupBookings<T extends BookingViewLike>(bookings: T[] | null | undefined, now?: Date): { answer: T[]; upcoming: T[]; past: T[] };
 export type EventLocationResult = { shared: boolean; reason?: string; location?: { venue?: string | null; locality?: string | null; city?: string | null; latitude?: number | null; longitude?: number | null } | null };
 export declare function eventLocationText(result: EventLocationResult | null | undefined): string | null;
+export declare const BOOKING_FILTERS: ReadonlyArray<readonly [value: 'ALL' | 'answer' | 'upcoming' | 'past', label: string]>;
+type BookingTextLike = BookingViewLike & { agreementSnapshot?: { totalAmount?: string | number | null; items?: Array<{ title?: string | null }> | null } | null; customer?: { name?: string | null } | null; location?: string | null; city?: string | null; reference?: string | null };
+export declare function bookingTitle(booking: BookingTextLike | null | undefined): string;
+export declare function bookingWho(booking: BookingTextLike | null | undefined): string;
+export declare function bookingMatches(booking: BookingTextLike | null | undefined, query: string): boolean;
+export declare const OTHER_REASON: 'OTHER';
+type DeclineOptions = ReadonlyArray<{ value: string; label: string; hint?: string }>;
+export declare const DECLINE_REASONS: DeclineOptions;
+export declare const LEAD_DECLINE_REASONS: DeclineOptions;
+export declare function declineReasonText(choice: string, typed: string, reasons?: DeclineOptions): string | null;

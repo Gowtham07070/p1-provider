@@ -14,3 +14,7 @@ export declare const MAX_PORTFOLIO_BATCH: number;
 export declare function photoFiles(assets: readonly { uri: string; fileName?: string | null; fileSize?: number | null; mimeType?: string | null; type?: string | null }[] | null | undefined): { uri: string; name: string; size: number | null; mimeType: string | null }[];
 export declare function mergePicked<T extends { uri: string; name: string; size?: number | null }>(existing: readonly T[] | null | undefined, picked: readonly T[] | null | undefined, max?: number): { files: T[]; dropped: number };
 export declare function portfolioItemTitle(base: string, index: number, count: number): string;
+export declare const MAX_DOCUMENT_BATCH: number;
+export declare const DOCUMENT_PICKER_TYPES: readonly string[];
+export declare function pickedKey(file: { name?: string | null; size?: number | null } | null | undefined): string;
+export declare function documentsProblem(files: readonly { name: string; size?: number | null }[] | null | undefined, types: Readonly<Record<string, string | undefined>> | null | undefined): string | null;

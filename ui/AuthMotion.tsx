@@ -1,8 +1,9 @@
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Animated, Dimensions, Easing, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
+import { authStageCopy, type Headline } from '@/services/auth-flow.mjs';
 import { Logo } from './Brand';
 import { useTokens } from './useTokens';
 
@@ -30,9 +31,17 @@ const FORWARD_MS = 850;
 const BACK_MS = 760;
 const MOVING = 96;
 
-type AuthOutcome = { ok: true; commit: () => void } | { ok: false; message: string };
+type AuthOutcome =
+  /**
+   * `next` opens another screen instead of the app (for example the e-mail check for a new account). `headline` replaces the overlay's
+   * success words (for example "Check your email"). `after` runs once the overlay has gone (for example a notice to show).
+   */
+  | { ok: true; commit: () => void; next?: Href; headline?: Headline; after?: () => void }
+  /** `next` opens another screen once the form is back (for example an account that still needs its e-mailed code). */
+  | { ok: false; message: string; next?: Href };
 export type AuthRun = {
-  mode: 'signin' | 'join';
+  /** signin: Sign in. join: Become a partner. verify: the e-mailed code. */
+  mode: 'signin' | 'join' | 'verify';
   /** Does the request. Resolve with ok:true and a commit that opens the signed-in app. */
   task: () => Promise<AuthOutcome>;
   /** Shows the error on the form as the logo starts back. */
@@ -80,7 +89,7 @@ void AccessibilityInfo.isReduceMotionEnabled().then(value => { reducedMotion = v
 AccessibilityInfo.addEventListener('reduceMotionChanged', value => { reducedMotion = value; });
 export const motionReduced = () => reducedMotion;
 
-type Stage = { mode: 'signin' | 'join'; state: 'working' | 'success' | 'failure' } | null;
+type Stage = { mode: AuthRun['mode']; state: 'working' | 'success' | 'failure'; headline?: Headline } | null;
 
 export function AuthMotionProvider({ children }: { children: ReactNode }) {
   const t = useTokens();
@@ -238,17 +247,18 @@ export function AuthMotionProvider({ children }: { children: ReactNode }) {
         slots.form.setValue(1); moving.setValue(0);
         setStage(null);
         busy.current = false;
+        if (outcome.next) router.replace(outcome.next);
         return;
       }
 
-      setStage({ mode: run.mode, state: 'success' });
+      setStage({ mode: run.mode, state: 'success', headline: outcome.headline });
       // Open the app now, behind the opaque backdrop, so Today is laid out by the time the tick has shown.
       reveal.setValue(0);
       slots.brand.setValue(0);
       instantEntry = true;
-      const landing = nextLayout('brand', 1500);
+      const landing = outcome.next ? Promise.resolve(null) : nextLayout('brand', 1500);
       outcome.commit();
-      setTimeout(() => { try { router.replace('/(tabs)/dashboard'); } catch { /* the auth guard navigates anyway */ } }, 0);
+      setTimeout(() => { try { router.replace(outcome.next ?? '/(tabs)/dashboard'); } catch { /* the auth guard navigates anyway */ } }, 0);
       await nextFrame();
       if (!reduced) {
         await play(Animated.sequence([
@@ -260,7 +270,8 @@ export function AuthMotionProvider({ children }: { children: ReactNode }) {
       } else { tick.setValue(1); await wait(100); }
       // The design holds the tick for 0.6 s. Today has normally laid out by now; wait a little longer at most.
       const laidOut = await Promise.race([landing, wait(400).then(() => null)]);
-      const destination = (await measure('brand')) ?? laidOut ?? rects.current.brand ?? null;
+      // A screen that is not the app's home has no brand logo to glide into: the logo fades instead.
+      const destination = outcome.next ? null : ((await measure('brand')) ?? laidOut ?? rects.current.brand ?? null);
       await Promise.all([
         destination ? play(glide(destination, ms)) : play(fade(moving, 0, reduced ? 0 : 520)),
         play(fade(backdrop, 0, ms)),
@@ -272,6 +283,7 @@ export function AuthMotionProvider({ children }: { children: ReactNode }) {
       reveal.setValue(1);
       setStage(null);
       busy.current = false;
+      outcome.after?.();
     })().catch(() => {
       instantEntry = false;
       reveal.setValue(1); moving.setValue(0);
@@ -289,13 +301,7 @@ export function AuthMotionProvider({ children }: { children: ReactNode }) {
     register, report, openForm, closeForm, runAuth,
   }), [register, report, openForm, closeForm, runAuth]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const join = stage?.mode === 'join';
-  const title = stage?.state === 'failure' ? (join ? 'Unable to create partner account' : 'Sign-in unsuccessful')
-    : stage?.state === 'success' ? (join ? 'Welcome to Keystone Partner' : 'Welcome back')
-    : join ? 'Creating your partner account' : 'Signing you in';
-  const sub = stage?.state === 'failure' ? 'Returning to your form…'
-    : stage?.state === 'success' ? (join ? 'Let’s set up your business.' : 'You’re securely signed in.')
-    : join ? 'Preparing your business setup…' : 'Connecting securely to Keystone Partner…';
+  const { title, sub } = authStageCopy(stage);
   const failed = stage?.state === 'failure';
   const done = stage?.state === 'success';
   const rotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });

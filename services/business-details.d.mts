@@ -10,3 +10,9 @@ export declare function businessDetailsChanges(
   saved: { name: string; about: string | null | undefined; years: number | null | undefined },
   input: BusinessDetailsInput,
 ): { businessName?: string; description?: string; yearsInBusiness?: number };
+export declare const BUSINESS_DOCUMENT_AFTER_YEARS: number;
+type DocumentLike = { documentType: string; status: string };
+export declare function businessDetailsComplete(profile: { businessName?: string; description?: string | null; yearsInBusiness?: number | null } | null | undefined): boolean;
+export declare function needsBusinessDocument(years: number | null | undefined): boolean;
+export declare function hasBusinessDocument(records: readonly DocumentLike[] | null | undefined): boolean;
+export declare function businessDocumentMissing(years: number | null | undefined, records: readonly DocumentLike[] | null | undefined): boolean;

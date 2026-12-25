@@ -6,6 +6,7 @@ import { useTokens } from './useTokens';
 import { motionReduced, useAuthMotion } from './AuthMotion';
 import { selectionTick } from './haptics';
 import { hidesTabBarForKeyboard, useKeyboardVisible } from './keyboard';
+import { shadow } from './tokens';
 
 type BarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
@@ -29,7 +30,7 @@ export function TabBar({ state, emitter, navigateToTab, insets, badges }: BarPro
   return (
     <Animated.View
       accessibilityRole="tablist"
-      style={[styles.bar, { backgroundColor: t.isDark ? 'rgba(22,43,45,0.96)' : 'rgba(255,255,255,0.96)', borderTopColor: t.separator, paddingBottom: bottom, opacity: reveal }]}
+      style={[styles.bar, { backgroundColor: t.isDark ? 'rgba(32,32,36,0.98)' : 'rgba(255,255,255,0.98)', borderTopWidth: 0, boxShadow: shadow(t.elevTabBar), paddingBottom: bottom, opacity: reveal }]}
     >
       {TABS.map(([name, label, icon]) => {
         const route = state.routes.find(item => item.name === name);
@@ -88,7 +89,8 @@ function TabItem({ label, icon, focused, disabled, badge, onPress, onLongPress }
             pointerEvents="none"
             style={[styles.pill, { backgroundColor: t.tint, opacity: selected, transform: [{ scaleX: selected.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] }) }] }]}
           />
-          <Icon name={icon} size={24} color={color} strokeWidth={focused ? 2.1 : 1.7} />
+          {/* Its own layer above the pill: the pill is positioned and animated, so on web it would otherwise paint over the icon. */}
+          <View style={styles.iconLayer}><Icon name={icon} size={24} color={color} strokeWidth={focused ? 2.1 : 1.7} /></View>
         </View>
         <Text numberOfLines={1} style={[styles.label, { color, fontWeight: focused ? '600' : '500' }]}>{label}</Text>
       </Animated.View>
@@ -102,11 +104,13 @@ function TabItem({ label, icon, focused, disabled, badge, onPress, onLongPress }
 }
 
 const styles = StyleSheet.create({
-  bar: { flexDirection: 'row', justifyContent: 'space-around', paddingTop: 7, paddingHorizontal: 6, borderTopWidth: 1, flexShrink: 0 },
+  // No line along the top: only a faint shadow separates the bar from the page.
+  bar: { flexDirection: 'row', justifyContent: 'space-around', paddingTop: 7, paddingHorizontal: 6, flexShrink: 0 },
   tab: { flex: 1, alignItems: 'center', minWidth: 64, minHeight: 48, paddingTop: 2 },
   item: { alignItems: 'center', gap: 2 },
   iconWrap: { width: 60, height: 30, alignItems: 'center', justifyContent: 'center' },
   pill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 15 },
+  iconLayer: { zIndex: 1 },
   label: { fontSize: 11, lineHeight: 13, fontWeight: '500' },
   badge: { position: 'absolute', top: 0, left: '50%', marginLeft: 6, minWidth: 17, height: 17, paddingHorizontal: 4, borderRadius: 9, alignItems: 'center', justifyContent: 'center', borderWidth: 2 },
   badgeText: { color: '#fff', fontSize: 10, fontWeight: '700', lineHeight: 12 },

@@ -1,0 +1,11 @@
+import type { TagTone } from './tab-view.mjs';
+export type QuoteStageKey = 'DRAFT' | 'SENT' | 'ACCEPTED' | 'CLOSED';
+type QuoteLike = { status?: string | null; createdAt?: string | null; updatedAt?: string | null; validUntil?: string | null };
+export declare const QUOTE_STAGES: ReadonlyArray<readonly [key: QuoteStageKey, label: string, statuses: readonly string[]]>;
+export declare function quoteStage(status: string | null | undefined): QuoteStageKey;
+export declare const QUOTE_FILTERS: ReadonlyArray<readonly [value: 'ALL' | QuoteStageKey, label: string]>;
+export declare function quoteStatus(status: string | null | undefined): [label: string, tone: TagTone];
+export declare function quoteCounts(rows: readonly QuoteLike[] | null | undefined): Record<'ALL' | QuoteStageKey, number>;
+export declare function quoteSections<T extends QuoteLike>(rows: readonly T[] | null | undefined): { key: QuoteStageKey; label: string; rows: T[] }[];
+export declare function quoteValidity(row: QuoteLike | null | undefined, now?: number): string;
+export declare function quoteMatches(row: { status?: string | null; label?: string; customer?: string; place?: string } | null | undefined, query: string): boolean;

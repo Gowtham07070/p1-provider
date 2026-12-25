@@ -4,16 +4,15 @@ import { Animated, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleS
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MotionLogo, useAuthMotion } from './AuthMotion';
-import { OfflineStrip } from './Feedback';
 import { Icon, type IconName } from './Icon';
 import { footerBottomPadding, keyboardBehavior, useKeyboardVisible } from './keyboard';
-import { type } from './tokens';
+import { shadow, type } from './tokens';
 import { useTokens } from './useTokens';
 
 export function IconButton({ icon, label, onPress, filled }: { icon: IconName; label: string; onPress?: () => void; filled?: boolean }) {
   const t = useTokens();
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.iconBtn, filled && { backgroundColor: t.surface, borderWidth: 1, borderColor: t.separator }, pressed && { backgroundColor: t.press }]}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.iconBtn, filled && { backgroundColor: t.surface, borderWidth: 1, borderColor: t.separator, boxShadow: shadow(t.elevCard) }, pressed && { backgroundColor: t.press }]}>
       <Icon name={icon} size={22} color={t.link} />
     </Pressable>
   );
@@ -36,7 +35,6 @@ type ScreenProps = {
   /** Tab screens sit above the tab bar, so the footer needs no home-indicator padding. */
   tabs?: boolean;
   scroll?: boolean;
-  offline?: boolean;
   refreshControl?: React.ReactElement<RefreshControlProps>;
   contentGap?: number;
   /** Fades the header, back bar and footer in (used by the sign-in logo glide). */
@@ -44,7 +42,7 @@ type ScreenProps = {
   scrollRef?: React.RefObject<React.ComponentRef<typeof ScrollView> | null>;
 };
 
-export function Screen({ header, children, footer, tabs, scroll = true, offline, refreshControl, contentGap, chromeOpacity, scrollRef }: ScreenProps) {
+export function Screen({ header, children, footer, tabs, scroll = true, refreshControl, contentGap, chromeOpacity, scrollRef }: ScreenProps) {
   const t = useTokens();
   const { reveal } = useAuthMotion();
   const chrome = chromeOpacity ? { opacity: chromeOpacity } : null;
@@ -72,7 +70,8 @@ export function Screen({ header, children, footer, tabs, scroll = true, offline,
 
   return (
     <View style={{ flex: 1, backgroundColor: t.foundation, paddingTop: insets.top }}>
-      {offline ? <OfflineStrip /> : null}
+      {/* A faint wash fading down from the top, behind the header: mint in light mode, a teal glow in dark mode. */}
+      <LinearGradient pointerEvents="none" colors={t.pageWash} style={[styles.wash, { height: insets.top + 240 }]} />
       {header.kind === 'brand' ? (
         <View style={styles.brandbar}>
           <Pressable onPress={header.onPress} disabled={!header.onPress} accessibilityRole={header.onPress ? 'button' : undefined}
@@ -128,7 +127,7 @@ export function RootHeader({ title, sub, right, summary, icon }: { title: string
       <View style={styles.ltRow}>
         <View style={styles.titleRow}>
           {icon ? (
-            <LinearGradient colors={t.buttonFace} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.titleTile}>
+            <LinearGradient colors={t.buttonFace} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.titleTile, { boxShadow: shadow(t.elevTile) }]}>
               <Icon name={icon} size={21} color={t.onAction} strokeWidth={2} />
             </LinearGradient>
           ) : null}
@@ -163,6 +162,7 @@ const styles = StyleSheet.create({
   ltRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginRight: -8 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, flexShrink: 1 },
   titleTile: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  wash: { position: 'absolute', top: 0, left: 0, right: 0 },
   right: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   navbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44, paddingLeft: 8, paddingRight: 12 },
   back: { flexDirection: 'row', alignItems: 'center', gap: 2, minHeight: 44, paddingRight: 8 },

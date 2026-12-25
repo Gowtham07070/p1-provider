@@ -14,21 +14,28 @@ type FieldProps = Omit<TextInputProps, 'style'> & {
   trailing?: ReactNode;
   /** Adds a show/hide control for passwords. */
   secureToggle?: boolean;
+  /** Leaves the label off screen (it is still read out): for a search box whose placeholder and icon already say what it is. */
+  hideLabel?: boolean;
+  /** For a multiline field: how many lines tall it starts (default 4), so a short answer does not get a tall empty box. */
+  lines?: number;
 };
 
 /** Labelled text field from the v2 design: focus ring, hint below, error replaces the hint. */
-export const Field = forwardRef<ComponentRef<typeof TextInput>, FieldProps>(function Field({ label, optional, hint, error, prefix, leadingIcon, trailing, secureToggle, secureTextEntry, onFocus, onBlur, ...input }, ref) {
+export const Field = forwardRef<ComponentRef<typeof TextInput>, FieldProps>(function Field({ label, hideLabel, lines, optional, hint, error, prefix, leadingIcon, trailing, secureToggle, secureTextEntry, onFocus, onBlur, ...input }, ref) {
   const t = useTokens();
   const [focused, setFocused] = useState(false);
   const [hidden, setHidden] = useState(true);
   const secure = secureToggle ? hidden : secureTextEntry;
-  const ring = error ? t.danger : focused ? t.link : t.separator;
+  // At rest the box has a clear control edge (the same as chips), so every field is easy to see.
+  const ring = error ? t.danger : focused ? t.link : t.controlEdge;
   return (
-    <View style={{ marginTop: 16 }}>
-      <Text style={[type.sub, { color: t.ink, fontWeight: '600', marginBottom: 7, marginHorizontal: 2 }]}>
-        {label}
-        {optional ? <Text style={{ color: t.secondary, fontWeight: '400' }}> (optional)</Text> : null}
-      </Text>
+    <View style={{ marginTop: hideLabel ? 0 : 16 }}>
+      {hideLabel ? null : (
+        <Text style={[type.sub, { color: t.ink, fontWeight: '600', marginBottom: 7, marginHorizontal: 2 }]}>
+          {label}
+          {optional ? <Text style={{ color: t.secondary, fontWeight: '400' }}> (optional)</Text> : null}
+        </Text>
+      )}
       <View style={[styles.box, { backgroundColor: t.surface, borderColor: ring, borderWidth: error || focused ? 2 : 1, paddingHorizontal: error || focused ? 13 : 14 }]}>
         {leadingIcon ? <Icon name={leadingIcon} size={20} color={t.tertiary} /> : null}
         {prefix ? <Text style={[styles.prefix, { color: t.secondary, borderRightColor: t.separator }]}>{prefix}</Text> : null}
@@ -43,7 +50,7 @@ export const Field = forwardRef<ComponentRef<typeof TextInput>, FieldProps>(func
           selectionColor={t.link}
           onFocus={e => { setFocused(true); onFocus?.(e); }}
           onBlur={e => { setFocused(false); onBlur?.(e); }}
-          style={[styles.input, { color: t.ink }, input.multiline && styles.multi]}
+          style={[styles.input, { color: t.ink }, input.multiline && styles.multi, input.multiline && lines ? { minHeight: lines * 24 + 24 } : null]}
         />
         {secureToggle ? (
           <Pressable onPress={() => setHidden(h => !h)} accessibilityRole="button" accessibilityLabel={hidden ? 'Show password' : 'Hide password'} hitSlop={8} style={styles.eye}>

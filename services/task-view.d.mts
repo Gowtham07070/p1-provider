@@ -1,0 +1,12 @@
+import type { TagTone } from './tab-view.mjs';
+export type TaskStageKey = 'BLOCKED' | 'DOING' | 'TODO' | 'DONE' | 'CANCELLED';
+type TaskLike = { status?: string | null; dueAt?: string | null; completedAt?: string | null; title?: string | null; description?: string | null };
+type RowLike = { task?: TaskLike | null; event?: { name?: string | null; city?: string | null } | null };
+export declare const TASK_STAGES: ReadonlyArray<readonly [key: TaskStageKey, label: string, statuses: readonly string[]]>;
+export declare function taskStage(status: string | null | undefined): TaskStageKey;
+export declare const TASK_FILTERS: ReadonlyArray<readonly [value: 'ALL' | TaskStageKey, label: string]>;
+export declare function taskStatus(status: string | null | undefined): [label: string, tone: TagTone];
+export declare function taskDue(task: TaskLike | null | undefined, now?: Date): { text: string; tone: TagTone };
+export declare function taskCounts(rows: readonly RowLike[] | null | undefined): Record<'ALL' | TaskStageKey, number>;
+export declare function taskSections<T extends RowLike>(rows: readonly T[] | null | undefined): { key: TaskStageKey; label: string; rows: T[] }[];
+export declare function taskMatches(row: RowLike | null | undefined, query: string): boolean;

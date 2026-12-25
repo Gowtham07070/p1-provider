@@ -1,0 +1,11 @@
+import type { TagTone } from './tab-view.mjs';
+export type AssignmentStageKey = 'ACTION' | 'ACCEPTED' | 'DONE' | 'CLOSED';
+type AssignmentLike = { status?: string | null; role?: string | null; event?: { name?: string | null; city?: string | null; eventDate?: string | null } | null; eventService?: { title?: string | null; description?: string | null } | null };
+export declare const ASSIGNMENT_STAGES: ReadonlyArray<readonly [key: AssignmentStageKey, label: string, statuses: readonly string[]]>;
+export declare function assignmentStage(status: string | null | undefined): AssignmentStageKey;
+export declare const ASSIGNMENT_FILTERS: ReadonlyArray<readonly [value: 'ALL' | AssignmentStageKey, label: string]>;
+export declare function assignmentStatus(status: string | null | undefined): [label: string, tone: TagTone];
+export declare function assignmentJob(item: AssignmentLike | null | undefined): string;
+export declare function assignmentCounts(rows: readonly AssignmentLike[] | null | undefined): Record<'ALL' | AssignmentStageKey, number>;
+export declare function assignmentSections<T extends AssignmentLike>(rows: readonly T[] | null | undefined): { key: AssignmentStageKey; label: string; rows: T[] }[];
+export declare function assignmentMatches(item: AssignmentLike | null | undefined, query: string): boolean;

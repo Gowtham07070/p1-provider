@@ -9,6 +9,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { ThemeProvider, useTheme } from '@/constants/theme';
 import { AuthMotionProvider, isInstantEntry } from '@/ui/AuthMotion';
 import { KeyboardInsetRoot } from '@/ui/keyboard';
+import { OfflineBar } from '@/ui/OfflineBar';
 /** Every signed-in route outside the groups, by its file path, so the guard really covers it. */
 const PRIVATE_ROUTES=['assignments/index','assignments/[assignmentId]','bookings/[bookingId]','conversations/[id]','enquiries/[inquiryId]','events/[eventId]','events/[eventId]/coordination','events/[eventId]/tasks/[taskId]','leads/index','leads/[id]','quotations/index','quotations/[quotationId]','quotations/create','schedule','tasks','notifications'];
 // Hold the native splash (same background as the app) until the session is read and the first screen can draw, so the launch goes
@@ -22,7 +23,7 @@ function Navigation(){const {scheme,colors}=useTheme();const {ready,user}=useAut
   useEffect(()=>{if(hadUser.current&&!user)setTimeout(()=>router.replace('/(auth)/welcome'),0);hadUser.current=!!user;},[user]);
   // Release the splash once the session is known; a failure elsewhere must never leave it on screen.
   useEffect(()=>{if(ready)SplashScreen.hide();},[ready]);
-  useEffect(()=>{const safety=setTimeout(()=>SplashScreen.hide(),4000);return()=>clearTimeout(safety);},[]);useEffect(()=>{void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);const subscription=AccessibilityInfo.addEventListener('reduceMotionChanged',setReduceMotion);return()=>subscription.remove()},[]);if(!ready)return null;return <KeyboardInsetRoot style={{backgroundColor:colors.background}}><StatusBar style={scheme==='dark'?'light':'dark'}/><Stack screenOptions={{headerShown:false,animation:reduceMotion?'none':'ios_from_right',animationDuration:320,gestureEnabled:true,contentStyle:{backgroundColor:colors.background}}}>
+  useEffect(()=>{const safety=setTimeout(()=>SplashScreen.hide(),4000);return()=>clearTimeout(safety);},[]);useEffect(()=>{void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);const subscription=AccessibilityInfo.addEventListener('reduceMotionChanged',setReduceMotion);return()=>subscription.remove()},[]);if(!ready)return null;return <KeyboardInsetRoot style={{backgroundColor:colors.background}}><StatusBar style={scheme==='dark'?'light':'dark'}/><OfflineBar><Stack screenOptions={{headerShown:false,animation:reduceMotion?'none':'ios_from_right',animationDuration:320,gestureEnabled:true,contentStyle:{backgroundColor:colors.background}}}>
     {/* Guarded groups come first: when the session changes, the router falls back to the first screen it may show,
         so signing out lands on (auth) and signing in on (tabs) without a Redirect racing the guard. */}
     <Stack.Protected guard={!user}><Stack.Screen name="(auth)"/></Stack.Protected>
@@ -32,5 +33,5 @@ function Navigation(){const {scheme,colors}=useTheme();const {ready,user}=useAut
       {PRIVATE_ROUTES.map(name=><Stack.Screen key={name} name={name}/>)}
     </Stack.Protected>
     <Stack.Screen name="index"/>
-  </Stack></KeyboardInsetRoot>}
+  </Stack></OfflineBar></KeyboardInsetRoot>}
 export default function Layout() { return <SafeAreaProvider><ThemeProvider><AuthProvider><AuthMotionProvider><Navigation/></AuthMotionProvider></AuthProvider></ThemeProvider></SafeAreaProvider>; }

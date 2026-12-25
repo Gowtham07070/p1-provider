@@ -154,12 +154,31 @@ test('the upload screen sends the file and creates its record in one step, with 
   assert.match(page,/ImagePicker\.launchImageLibraryAsync\(\{\s*mediaTypes:\['images'\],allowsMultipleSelection:true/);
   assert.match(page,/selectionLimit:Math\.max\(1,MAX_PORTFOLIO_BATCH-files\.length\)/);
   assert.match(page,/picked=photoFiles\(chosen\.assets\)/);
-  assert.match(page,/DocumentPicker\.getDocumentAsync\(\{type:'\*\/\*',copyToCacheDirectory:true,multiple:false\}\)/);
+  // Documents: several at once from the file picker, limited to the types Keystone accepts; one when replacing a document.
+  assert.match(page,/DocumentPicker\.getDocumentAsync\(\{type:\[\.\.\.DOCUMENT_PICKER_TYPES\],copyToCacheDirectory:true,multiple:!intent\.replacing\}\)/);
+  assert.match(page,/mergePicked\(files,picked,MAX_DOCUMENT_BATCH\)/);
+  assert.match(page,/submitVerificationDocument\(profile!\.id,ready\.id,job\.documentType\?\?documentType!/);
   assert.match(page,/busyRef\.current/);
   assert.match(verification,/Replace this document/);
   assert.match(verification,/purpose:'verification',documentType/);
   assert.match(onboarding,/media\?purpose=portfolio/);
   assert.match(profile,/'Portfolio photos'[^\n]*media\?purpose=portfolio/);
-  assert.match(profile,/'Verification and listing'[^\n]*'\/\(onboarding\)\/verification'/);
+  assert.match(profile,/'Verification and visibility'[^\n]*'\/\(onboarding\)\/verification'/);
   assert.doesNotMatch(profile,/\/\(onboarding\)\/media'/);
+});
+
+test('the portfolio page has two tabs: your photos with review status and progress, and adding photos with a fixed upload bar',async()=>{
+  const page=await readFile(new URL('../app/(onboarding)/media.tsx',import.meta.url),'utf8');
+  assert.match(page,/<Segmented options=\{\[\{value:'mine' as const/);
+  assert.match(page,/providerPortfolio\.photos\(controller\.signal\)/);
+  assert.match(page,/const \[label,tone\]=photoStatus\(item\);/);
+  assert.match(page,/`\$\{added\} of \$\{MIN_PORTFOLIO_PHOTOS\} photos added`/);
+  // The upload button sits in the fixed bar, greyed out until photos are picked; once sent, the page goes back to "Your photos".
+  assert.match(page,/disabled=\{!profile\|\|\(!started&&!files\.length\)\}/);
+  assert.match(page,/setTab\('mine'\);setPhotoReload\(n=>n\+1\);/);
+  const {photoStatus}=await import('../services/provider-portfolio.ts').catch(()=>({photoStatus:null}));
+  if(photoStatus){
+    assert.deepEqual(photoStatus({id:'1',context:'VENDOR_PORTFOLIO',state:'AVAILABLE',attached:true,moderation:{status:'REJECTED'}}),['Not approved','bad']);
+    assert.deepEqual(photoStatus({id:'1',context:'VENDOR_PORTFOLIO',state:'AVAILABLE',attached:true}),['In review','warn']);
+  }
 });

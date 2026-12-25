@@ -1,7 +1,10 @@
-import { router } from 'expo-router';
-import { useEffect, useRef } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { verifyEmailHref } from '@/components/auth/AuthForm';
+import { pendingIsFresh, type PendingSignUp } from '@/services/auth-flow.mjs';
+import { pendingSignUp } from '@/services/pending-signup';
 import { Button, Icon, useTokens } from '@/ui';
 import { MotionLogo, motionReduced, useAuthMotion } from '@/ui/AuthMotion';
 
@@ -14,6 +17,17 @@ export default function Welcome() {
   const insets = useSafeAreaInsets();
   const { openForm, contentFade } = useAuthMotion();
   const launch = useRef(new Animated.Value(0)).current;
+  // A sign-up on this phone still waiting for its code, under 24 hours old: offer to finish it (the restart lost nothing).
+  const [pending, setPending] = useState<PendingSignUp | null>(null);
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    void pendingSignUp.load().then(record => {
+      if (!active) return;
+      if (pendingIsFresh(record)) setPending(record);
+      else { setPending(null); if (record) void pendingSignUp.clear(); }
+    });
+    return () => { active = false; };
+  }, []));
 
   useEffect(() => {
     if (motionReduced()) { launch.setValue(1); return; }
@@ -23,6 +37,7 @@ export default function Welcome() {
 
   // The subtitle under each form's title takes 1 line (Sign in) or 3 (Become a partner): a first guess at where the logo lands.
   const open = (href: '/(auth)/register' | '/(auth)/login') => openForm(() => router.push(href), href === '/(auth)/login' ? 1 : 3);
+  const finish = (email: string) => openForm(() => router.push(verifyEmailHref(email)), 2);
 
   const fade = Animated.multiply(launch, contentFade('welcome'));
   const settle = { opacity: fade, transform: [{ translateY: launch.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }] };
@@ -42,6 +57,7 @@ export default function Welcome() {
       <Animated.View style={[styles.acts, settle]}>
         <Button label="Become a partner" onPress={() => open('/(auth)/register')} />
         <Button label="Sign in" variant="secondary" onPress={() => open('/(auth)/login')} />
+        {pending ? <Button label={`Finish verifying ${pending.email}`} variant="ghost" icon="mail" onPress={() => finish(pending.email)} /> : null}
       </Animated.View>
     </View>
   );
