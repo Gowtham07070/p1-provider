@@ -9,3 +9,4 @@ export declare function quoteCounts(rows: readonly QuoteLike[] | null | undefine
 export declare function quoteSections<T extends QuoteLike>(rows: readonly T[] | null | undefined): { key: QuoteStageKey; label: string; rows: T[] }[];
 export declare function quoteValidity(row: QuoteLike | null | undefined, now?: number): string;
 export declare function quoteMatches(row: { status?: string | null; label?: string; customer?: string; place?: string } | null | undefined, query: string): boolean;
+export declare function quotePlanRows(policy: { advanceAmountPaise?: number; totalPaise?: number; milestones?: readonly { key: string; dueAt: string | null }[] } | null | undefined): { label: string; amount: number }[] | null;

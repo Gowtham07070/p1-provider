@@ -8,6 +8,8 @@ export { SkeletonScreen, type SkeletonVariant } from './SkeletonScreen';
 export { StatPill, StatRow } from './Stats';
 export { FadeIn, Loadable, useLoadGate, type LoadPhase } from './Loadable';
 export { Field, OtpBoxes } from './Field';
+export { DateField, type DateFieldHandle } from './DateField';
+export { BottomSheet, type SheetDismiss } from './BottomSheet';
 export { Chip, ChipRow, Segmented, Choice, Stepper } from './Controls';
 export { Logo, Ticket, Arch, ART, type ArtTone, type Motif } from './Brand';
 export { Screen, SectionHeading, IconButton, RootHeader, type Header } from './Scaffold';

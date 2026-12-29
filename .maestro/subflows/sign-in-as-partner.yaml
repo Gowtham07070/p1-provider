@@ -1,0 +1,21 @@
+# Signs in as the verified demo partner seeded by the test backend (npm run e2e:backend).
+appId: com.keystone.events.provider
+---
+- clearState
+- launchApp
+- tapOn:
+    id: welcome-sign-in
+- tapOn:
+    id: login-email
+- inputText: ${PARTNER_EMAIL}
+- tapOn:
+    id: login-password
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: login-submit
+- extendedWaitUntil:
+    visible:
+      id: tab-dashboard
+    timeout: 30000
+- waitForAnimationToEnd

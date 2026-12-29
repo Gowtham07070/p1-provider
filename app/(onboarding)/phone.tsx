@@ -108,9 +108,9 @@ export default function PhoneNumber() {
   if (step === 'code') {
     return (
       <Screen header={{ ...header, onBack: () => { setStep('start'); setError(''); setCode(''); } }}
-        footer={<Button label={busy === 'confirm' ? 'Checking…' : 'Confirm'} busy={busy === 'confirm'} disabled={!!busy} onPress={() => void confirm()} />}>
+        footer={<Button testID="phone-confirm" label={busy === 'confirm' ? 'Checking…' : 'Confirm'} busy={busy === 'confirm'} disabled={!!busy} onPress={() => void confirm()} />}>
         {error ? <Banner tone="bad" icon="alert">{error}</Banner> : <Banner tone="brand" icon={null}>{codeSentText(sent)}</Banner>}
-        <OtpBoxes value={code} onChange={value => { setCode(value); setError(''); }} autoFocus />
+        <OtpBoxes testID="phone-code" value={code} onChange={value => { setCode(value); setError(''); }} autoFocus />
         <View style={{ marginTop: 8, alignItems: 'flex-start' }}>
           <Button label={cooldown > 0 ? `Send a new code in ${cooldown}s` : 'Send a new code'} variant="ghost" block={false} busy={busy === 'send'}
             disabled={cooldown > 0 || !!busy} onPress={() => void sendCode()} />
@@ -132,13 +132,13 @@ export default function PhoneNumber() {
   const phoneIssue = newPhoneProblem(phone);
   return (
     <Screen header={header}
-      footer={<Button label={busy ? 'Sending…' : 'Change number'} busy={!!busy} disabled={!!busy} onPress={() => void sendCode()} />}>
+      footer={<Button testID="phone-change-submit" label={busy ? 'Sending…' : 'Change number'} busy={!!busy} disabled={!!busy} onPress={() => void sendCode()} />}>
       {error ? <View style={{ marginBottom: 12 }}><Banner tone="bad" icon="alert">{error}</Banner></View> : null}
       <Group><Cell icon="phone" title="Current number" sub={status.phone ? displayPhone(status.phone) : 'Not set'} /></Group>
-      <Field label="New mobile number" prefix="+91" value={phone} onChangeText={value => { setPhone(value); setError(''); }} keyboardType="phone-pad"
+      <Field testID="phone-new-number" label="New mobile number" prefix="+91" value={phone} onChangeText={value => { setPhone(value); setError(''); }} keyboardType="phone-pad"
         autoComplete="tel-national" textContentType="telephoneNumber" maxLength={16} error={touched ? phoneIssue ?? undefined : undefined}
         hint={status.smsAvailable ? 'We text a code to the new number to confirm it.' : 'Our team will call the new number to confirm it.'} />
-      <Field label="Current password" value={password} secureToggle onChangeText={value => { setPassword(value); setError(''); }} autoComplete="current-password"
+      <Field testID="phone-password" label="Current password" value={password} secureToggle onChangeText={value => { setPassword(value); setError(''); }} autoComplete="current-password"
         textContentType="password" maxLength={128} error={touched && !password ? 'Enter your password.' : undefined} />
     </Screen>
   );

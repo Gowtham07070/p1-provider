@@ -1,6 +1,6 @@
 import { router, Stack } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, LogBox } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
@@ -11,9 +11,11 @@ import { AuthMotionProvider, isInstantEntry } from '@/ui/AuthMotion';
 import { KeyboardInsetRoot } from '@/ui/keyboard';
 import { OfflineBar } from '@/ui/OfflineBar';
 /** Every signed-in route outside the groups, by its file path, so the guard really covers it. */
-const PRIVATE_ROUTES=['assignments/index','assignments/[assignmentId]','bookings/[bookingId]','conversations/[id]','enquiries/[inquiryId]','events/[eventId]','events/[eventId]/coordination','events/[eventId]/tasks/[taskId]','leads/index','leads/[id]','quotations/index','quotations/[quotationId]','quotations/create','schedule','tasks','notifications'];
+const PRIVATE_ROUTES=['assignments/index','assignments/[assignmentId]','bookings/[bookingId]','conversations/archived','conversations/[id]','enquiries/[inquiryId]','events/[eventId]','events/[eventId]/coordination','events/[eventId]/tasks/[taskId]','leads/index','leads/[id]','quotations/index','quotations/[quotationId]','quotations/create','capacity','schedule','tasks','notifications'];
 // Hold the native splash (same background as the app) until the session is read and the first screen can draw, so the launch goes
 // splash -> first screen with no blank frame in between. It fades out quickly once released.
+// Automated UI tests (scripts/e2e-android.sh sets EXPO_PUBLIC_E2E=1): development warning banners would cover the buttons the tests tap.
+if(__DEV__&&process.env.EXPO_PUBLIC_E2E==='1')LogBox.ignoreAllLogs(true);
 void SplashScreen.preventAutoHideAsync().catch(()=>undefined);
 SplashScreen.setOptions({duration:200,fade:true});
 const tabsOptions=()=>isInstantEntry()?{animation:'none' as const}:{};

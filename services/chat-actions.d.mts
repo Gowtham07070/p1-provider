@@ -1,0 +1,13 @@
+import type { ChatAction, ChatBlock, PartnerConversation } from './partner-messaging';
+import type { IconName } from '../ui/Icon';
+export declare const MAX_PINNED: number;
+export type ChatActionItem = { key: ChatAction; label: string; icon: IconName; destructive?: boolean };
+export declare function chatActions(item: Partial<PartnerConversation> | null | undefined, name?: string): ChatActionItem[];
+export declare function chatActionConfirm(key: ChatAction, name?: string): { title: string; message: string; confirm: string } | null;
+export declare function applyChatAction<T extends Partial<PartnerConversation>>(items: T[], id: string, key: ChatAction, now?: Date): T[];
+export declare function withLocalChanges<T extends Partial<PartnerConversation>>(rows: T[], changes: Map<string, { key: ChatAction; at: number; when?: number }>, startedAt: number): T[];
+export declare function rowsAfterPage<T extends Partial<PartnerConversation>>(prev: T[], next: T[], pageSize?: number): T[];
+export declare function orderChats<T extends Partial<PartnerConversation>>(items: T[]): T[];
+export declare function chatActionError(error: unknown): string;
+export declare function blockFromError(error: unknown): ChatBlock;
+export declare function blockedNotice(blocked: ChatBlock | undefined, name?: string): { title: string; body: string; action: 'unblock' | 'booking'; actionLabel: string } | null;

@@ -32,7 +32,7 @@ export function PhoneStatus({ userId }: { userId?: string }) {
       </Group>
       {view.action === 'confirm' ? (
         <View style={{ marginTop: 10 }}>
-          <Button label="Confirm by SMS" variant="secondary" icon="phone" onPress={() => router.push('/(onboarding)/phone?mode=confirm' as never)} />
+          <Button testID="phone-status-confirm" label="Confirm by SMS" variant="secondary" icon="phone" onPress={() => router.push('/(onboarding)/phone?mode=confirm' as never)} />
         </View>
       ) : null}
     </>

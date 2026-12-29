@@ -18,6 +18,7 @@ const BUSINESS: [icon: IconName, title: string, sub: string, href: string][] = [
   ['edit', 'Business details', 'Name, what you do, years of experience', '/(onboarding)/business'],
   ['pin', 'Location and service areas', 'Your address and where customers find you', '/(onboarding)/location'],
   ['sparkle', 'Services', 'What you offer and your prices', '/(onboarding)/services'],
+  ['calendar', 'Bookings at the same time', 'How many bookings you take at once, so customers can book you', '/capacity'],
   ['image', 'Portfolio photos', 'Photos of your work', '/(onboarding)/media?purpose=portfolio'],
   ['shield', 'Verification and visibility', 'Your documents and whether customers can see you', '/(onboarding)/verification'],
   ['wallet', 'Get paid online', 'Your bank account for payments in the app', '/(onboarding)/payments'],

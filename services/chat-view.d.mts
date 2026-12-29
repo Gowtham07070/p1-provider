@@ -8,6 +8,7 @@ export declare function otherNames(conversation: ConversationLike | null | undef
 export declare function chatTitle(conversation: ConversationLike | null | undefined, meId?: string | null): string;
 export declare function initials(name: string | null | undefined): string;
 export declare function hueIndex(key: string | null | undefined): number;
+export declare function hasConversation(conversation: (ConversationLike & { unreadCount?: number | null }) | null | undefined): boolean;
 export declare function previewText(conversation: ConversationLike | null | undefined, meId?: string | null): string;
 export declare function chatDay(iso: string, now?: Date): string;
 export declare function bubbleTime(iso: string): string;

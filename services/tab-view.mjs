@@ -22,7 +22,18 @@ export const LEAD_STAGES = [
   ['BOOKED', 'Booked', ['CONVERTED']],
   ['CLOSED', 'Closed', ['CLOSED']],
 ];
-export function leadStage(status) {
+/** Invitation statuses that still wait on the partner's reply. */
+const AWAITING_REPLY = ['INVITED', 'VIEWED', 'CLARIFICATION_REQUESTED', 'INTERESTED'];
+/** The partner's invitation to this lead, when it still waits on their reply and has not run out. */
+export function replyDue(invite, now = Date.now()) {
+  return !!invite && AWAITING_REPLY.includes(invite.status) && Date.parse(invite.expiresAt ?? '') > now;
+}
+/**
+ * A lead's stage. With the partner's own invitation (`invite`), a lead still waiting on their reply needs action whatever the request's
+ * overall status says: a request that was just sent reads "Matching" on the server while vendors are asked, and it belongs at the top.
+ */
+export function leadStage(status, invite, now = Date.now()) {
+  if (status !== 'CONVERTED' && status !== 'CLOSED' && replyDue(invite, now)) return 'ACTION';
   return LEAD_STAGES.find(([, , statuses]) => statuses.includes(status))?.[0] ?? 'ACTIVE';
 }
 
@@ -30,26 +41,25 @@ export function leadStage(status) {
 export const LEAD_FILTERS = [['ALL', 'All'], ...LEAD_STAGES.map(([key, label]) => [key, label])];
 
 /** How many leads sit in each filter, for the counts on the chips. */
-export function leadCounts(rows) {
+export function leadCounts(rows, inviteOf = () => undefined) {
   const counts = Object.fromEntries(LEAD_FILTERS.map(([key]) => [key, 0]));
-  for (const row of rows ?? []) { counts.ALL += 1; counts[leadStage(row?.status)] += 1; }
+  for (const row of rows ?? []) { counts.ALL += 1; counts[leadStage(row?.status, inviteOf(row))] += 1; }
   return counts;
 }
 
-const eventTime = row => { const at = Date.parse(row?.eventDate ?? ''); return Number.isNaN(at) ? null : at; };
+const receivedAt = row => { const at = Date.parse(row?.createdAt ?? ''); return Number.isNaN(at) ? null : at; };
 /**
- * Leads split into stage sections, in stage order, leaving out empty ones. Open stages put the soonest event first (an undated lead
- * last); booked and closed leads put the latest event first.
+ * Leads split into stage sections, in stage order, leaving out empty ones. In every section the newest request comes first, so a lead
+ * that just arrived is at the top (one without a time goes last).
  */
-export function leadSections(rows) {
+export function leadSections(rows, inviteOf = () => undefined) {
   return LEAD_STAGES.map(([key, label]) => {
-    const newestFirst = key === 'BOOKED' || key === 'CLOSED';
-    const items = (rows ?? []).filter(row => leadStage(row?.status) === key).sort((a, b) => {
-      const [x, y] = [eventTime(a), eventTime(b)];
+    const items = (rows ?? []).filter(row => leadStage(row?.status, inviteOf(row)) === key).sort((a, b) => {
+      const [x, y] = [receivedAt(a), receivedAt(b)];
       if (x === y) return 0;
       if (x === null) return 1;
       if (y === null) return -1;
-      return newestFirst ? y - x : x - y;
+      return y - x;
     });
     return { key, label, rows: items };
   }).filter(section => section.rows.length);

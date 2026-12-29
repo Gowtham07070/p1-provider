@@ -37,6 +37,14 @@ export function hueIndex(key) {
   return hash % 6;
 }
 
+/**
+ * Whether a chat belongs in the Messages list: someone has written in it. Tapping "Message" opens the chat on the server straight away, with
+ * only Keystone's own welcome notice in it; that chat stays out of the list until the first real message (or an unread one) arrives.
+ */
+export function hasConversation(conversation) {
+  return Boolean(conversation?.lastMessage) || (conversation?.unreadCount ?? 0) > 0;
+}
+
 /** The preview line under a chat: "You: …" for my own last message; one line, trimmed. */
 export function previewText(conversation, meId) {
   const last = conversation?.lastMessage;

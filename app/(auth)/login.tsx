@@ -64,19 +64,19 @@ export default function Login() {
       chromeOpacity={fade}
       scrollRef={scrollRef}
       header={{ kind: 'back', backLabel: 'Back', onBack: goBack, title: 'Sign in', sub: 'Your leads and bookings are waiting.' }}
-      footer={<Button label="Sign in" onPress={submit} />}
+      footer={<Button testID="login-submit" label="Sign in" onPress={submit} />}
     >
       <FormLogo />
       <Animated.View style={{ opacity: fade }}>
         <FormMessage message={message?.text} tone={message?.tone} />
         <Field
-          ref={emailRef} label="Business email" value={email}
+          testID="login-email" ref={emailRef} label="Business email" value={email}
           onChangeText={v => { setEmail(v); setMessage(null); }}
           keyboardType="email-address" autoCapitalize="none" autoComplete="email" textContentType="emailAddress"
           returnKeyType="next" onSubmitEditing={() => passwordRef.current?.focus()}
         />
         <Field
-          ref={passwordRef} label="Password" value={password} secureToggle
+          testID="login-password" ref={passwordRef} label="Password" value={password} secureToggle
           onChangeText={v => { setPassword(v); setMessage(null); }}
           autoComplete="current-password" textContentType="password" returnKeyType="go" onSubmitEditing={submit}
         />

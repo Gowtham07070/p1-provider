@@ -42,7 +42,10 @@ export function quoteSections(rows) {
 export function quoteValidity(row, now = Date.now()) {
   const at = new Date(row?.validUntil ?? '');
   if (Number.isNaN(at.getTime())) return '';
-  const day = at.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  // The day the partner picked is the date part (sent as that day's 23:59:59 UTC). Read it as written: converted to Indian time it would
+  // land on the next day ("Valid until 31 Dec" for a quote picked to 30 Dec).
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(row?.validUntil));
+  const day = (m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
   return at.getTime() < now ? `Valid until ${day} (passed)` : `Valid until ${day}`;
 }
 
@@ -51,4 +54,22 @@ export function quoteMatches(row, query) {
   const q = String(query ?? '').trim().toLowerCase();
   if (!q) return true;
   return [row?.label, row?.customer, row?.place, quoteStatus(row?.status)[0]].some(value => typeof value === 'string' && value.toLowerCase().includes(q));
+}
+
+/**
+ * A sent quote's payment plan as lines, in rupees: what the customer pays when booking, then the rest and when it is due (in
+ * Keystone's time zone). Null when the quote has no structured plan (quotes sent before plans existed).
+ */
+export function quotePlanRows(policy) {
+  const advance = Number(policy?.advanceAmountPaise), total = Number(policy?.totalPaise);
+  if (!(advance > 0) || !(total > 0) || advance > total) return null;
+  const rows = [{ label: 'When the customer books', amount: advance / 100 }];
+  if (total > advance) {
+    const balance = Array.isArray(policy.milestones) ? policy.milestones.find(milestone => milestone?.key === 'REMAINING_BALANCE') : null;
+    const due = balance?.dueAt ? new Date(balance.dueAt) : null;
+    const day = due && !Number.isNaN(due.getTime())
+      ? due.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '';
+    rows.push({ label: day ? `By ${day}` : 'The rest, before the event', amount: (total - advance) / 100 });
+  }
+  return rows;
 }

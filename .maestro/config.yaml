@@ -1,0 +1,5 @@
+# Maestro UI tests for the partner app. Run them with scripts/e2e-android.sh (it starts what they need); see README.md.
+flows:
+  - "*.yaml"
+executionOrder:
+  continueOnFailure: true

@@ -1,0 +1,30 @@
+export type DayCell = { day: string; date: number; weekday: number; weekend: boolean };
+export type MonthChoice = { month: number; label: string; name: string; enabled: boolean };
+export type PopoverLayout = { left: number; top: number; width: number; placement: 'below' | 'above'; caret: boolean; caretX: number };
+
+export declare const WEEKDAYS: readonly string[];
+export declare const MONTHS: readonly string[];
+export declare function isoDay(year: number, month: number, day: number): string;
+export declare function parseDay(value: string | null | undefined): { year: number; month: number; day: number } | null;
+export declare function today(now?: Date): string;
+export declare function weekdayOf(value: string | null | undefined): number;
+export declare function isWeekend(dayOrWeekday: string | number | null | undefined): boolean;
+export declare function inRange(value: string | null | undefined, min?: string | null, max?: string | null): boolean;
+export declare function monthGrid(year: number, month: number): (DayCell | null)[];
+export declare function shiftMonth(year: number, month: number, by: number): { year: number; month: number };
+export declare function monthHasPickable(year: number, month: number, min?: string | null, max?: string | null): boolean;
+export declare function yearHasPickable(year: number, min?: string | null, max?: string | null): boolean;
+export declare function monthChoices(year: number, min?: string | null, max?: string | null): MonthChoice[];
+export declare function startMonth(value: string | null | undefined, min?: string | null, max?: string | null, now?: Date): { year: number; month: number };
+export declare function displayDay(value: string | null | undefined): string;
+export declare function dayText(value: string | null | undefined): string;
+export declare function monthText(year: number, month: number): string;
+export declare const POPOVER_MARGIN: number;
+export declare const POPOVER_GAP: number;
+export declare function popoverWidth(fieldWidth: number, screenWidth: number): number;
+export declare function popoverLayout(input: {
+  anchor: { x: number; y: number; width: number; height: number };
+  screen: { width: number; height: number };
+  insets?: { top?: number; bottom?: number; left?: number; right?: number };
+  cardHeight: number;
+}): PopoverLayout;

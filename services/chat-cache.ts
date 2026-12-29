@@ -16,7 +16,8 @@ const PREFETCH = 8;
 let owner: string | null = null;
 let list: PartnerConversation[] | undefined;
 const threads = new Map<string, CachedThread>();
-const inFlight = new Set<string>();
+/** Chats being read ahead, each with its own token: a read-ahead whose token is gone (forget) keeps nothing. */
+const inFlight = new Map<string, object>();
 
 function session(userId: string) {
   if (owner !== userId) { owner = userId; list = undefined; threads.clear(); inFlight.clear(); }
@@ -58,6 +59,12 @@ export const chatCache = {
     // Keep the most recently used chats; the oldest fall out first.
     while (threads.size > MAX_THREADS) threads.delete(threads.keys().next().value as string);
   },
+  /** Drops a chat the partner deleted, and any read-ahead of it under way, so its old messages never open again from here. */
+  forget(userId: string, id: string) {
+    session(userId);
+    threads.delete(id);
+    inFlight.delete(id);
+  },
   /**
    * Loads the newest chats that are not cached yet, a few at a time, in the background. Reading ahead never marks anything as read:
    * only opening a chat does. A failure is ignored: the chat then loads when it is opened.
@@ -68,11 +75,12 @@ export const chatCache = {
     const next = async (): Promise<void> => {
       const id = todo.shift();
       if (!id) return;
-      inFlight.add(id);
+      const token = {};
+      inFlight.set(id, token);
       try {
         const [details, page] = await Promise.all([partnerMessaging.get(id), partnerMessaging.messages(id)]);
-        if (owner === userId && !threads.has(id)) chatCache.setThread(userId, id, { details, messages: mergeMessages(page.messages), nextCursor: page.nextCursor });
-      } catch { /* Loads on open instead. */ } finally { inFlight.delete(id); }
+        if (owner === userId && inFlight.get(id) === token && !threads.has(id)) chatCache.setThread(userId, id, { details, messages: mergeMessages(page.messages), nextCursor: page.nextCursor });
+      } catch { /* Loads on open instead. */ } finally { if (inFlight.get(id) === token) inFlight.delete(id); }
       if (owner === userId) await next();
     };
     void Promise.all([next(), next(), next()]);

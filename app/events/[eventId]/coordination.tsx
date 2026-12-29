@@ -10,6 +10,8 @@ import { friendlyError, normalizeApiError } from '@/services/api';
 import { useAuth } from '@/providers/AuthProvider';
 import { createSingleFlight, isAcceptedLead } from '@/services/event-workflow';
 import { useEventRealtime } from '@/realtime/use-event-realtime';
+import { taskDueAt } from '@/services/task-view.mjs';
+import { DateField } from '@/ui';
 
 export default function EventCoordinationScreen() {
   const { colors } = useTheme();
@@ -22,7 +24,8 @@ export default function EventCoordinationScreen() {
   const [selectedAssignmentId, setSelectedAssignmentId] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [dueAt, setDueAt] = useState('');
+  // The due day picked from the calendar (YYYY-MM-DD), or empty for no deadline. Sent as the end of that day (taskDueAt).
+  const [dueDay, setDueDay] = useState('');
   const [busy, setBusy] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -63,15 +66,15 @@ export default function EventCoordinationScreen() {
   const activeAssignments = useMemo(() => assignments.filter((assignment) => assignment.status === 'ACCEPTED'), [assignments]);
   const createTask = () => {
     if (!selectedAssignmentId || !title.trim() || saving) return;
-    if (dueAt.trim() && Number.isNaN(Date.parse(dueAt.trim()))) { setError('Enter the optional due date in valid ISO 8601 format.'); return; }
+    const dueAt = taskDueAt(dueDay);
     Alert.alert('Create operational task?', 'Tasks are visible only to authorized providers and staff under backend rules.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Create', onPress: () => { void submission.current.run(async () => {
         setSaving(true); setError('');
         try {
-          await eventApi.createTask(eventId, selectedAssignmentId, { title: title.trim(), ...(description.trim() ? { description: description.trim() } : {}), ...(dueAt.trim() ? { dueAt: dueAt.trim() } : {}) });
+          await eventApi.createTask(eventId, selectedAssignmentId, { title: title.trim(), ...(description.trim() ? { description: description.trim() } : {}), ...(dueAt ? { dueAt } : {}) });
           eventCache.invalidateEvent(user!.id, eventId);
-          setTitle(''); setDescription(''); setDueAt(''); await load();
+          setTitle(''); setDescription(''); setDueDay(''); await load();
         } catch (e) {
           setError(friendlyError(e));
           const statusCode = normalizeApiError(e).status;
@@ -110,7 +113,7 @@ export default function EventCoordinationScreen() {
       {activeAssignments.map((assignment) => <Pressable key={assignment.id} accessibilityRole="radio" accessibilityState={{ selected: selectedAssignmentId === assignment.id }} onPress={() => setSelectedAssignmentId(assignment.id)} style={[s.choice,{backgroundColor:colors.surface,borderColor:selectedAssignmentId===assignment.id?colors.primary:colors.border}]}><Text style={[s.choiceText,{color:colors.text}]}>{assignment.provider?.businessName || 'Accepted provider'} · {assignment.eventService?.title || assignment.role.replaceAll('_', ' ')}</Text></Pressable>)}
       <TextInput accessibilityLabel="Task title" value={title} onChangeText={setTitle} maxLength={200} placeholder="Task title" placeholderTextColor={colors.secondary} style={[s.input,{backgroundColor:colors.input,borderColor:colors.border,color:colors.text}]} />
       <TextInput accessibilityLabel="Task description" value={description} onChangeText={setDescription} maxLength={5000} multiline placeholder="Description (optional)" placeholderTextColor={colors.secondary} style={[s.input,s.multiline,{backgroundColor:colors.input,borderColor:colors.border,color:colors.text}]} />
-      <TextInput accessibilityLabel="Task due date" value={dueAt} onChangeText={setDueAt} autoCapitalize="none" placeholder="Due date ISO 8601 (optional)" placeholderTextColor={colors.secondary} style={[s.input,{backgroundColor:colors.input,borderColor:colors.border,color:colors.text}]} />
+      <DateField label="Task due date" hideLabel optional value={dueDay} onChange={setDueDay} placeholder="Due date (optional)" disabled={saving} hint={dueDay ? 'Due by 11:59 pm on this day.' : undefined} />
       <Pressable accessibilityRole="button" disabled={!selectedAssignmentId || !title.trim() || saving} onPress={createTask} style={[s.createButton,{backgroundColor:colors.primary},(!selectedAssignmentId || !title.trim() || saving) && s.disabled]}><Text style={[s.createText,{color:colors.onPrimary}]}>{saving ? 'Creating…' : 'Create task'}</Text></Pressable>
     </ScrollView>
   </SafeAreaView>;

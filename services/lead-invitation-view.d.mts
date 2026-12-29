@@ -1,5 +1,5 @@
 import type { TagTone } from './tab-view.mjs';
-type Invite = { status?: string | null; expiresAt?: string | null };
+type Invite = { status?: string | null; expiresAt?: string | null; createdAt?: string | null };
 type Snapshot = Record<string, unknown> | null | undefined;
 export declare function isOpenInvite(item: Invite | null | undefined, now?: number): boolean;
 export declare function inviteStatus(item: Invite | null | undefined, now?: number): [label: string, tone: TagTone];

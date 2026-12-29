@@ -1,0 +1,39 @@
+appId: com.keystone.events.provider
+name: A verified partner asks to change its business name, and it changes once Keystone approves
+tags: [business, change-requests]
+---
+- runFlow: subflows/sign-in-as-partner.yaml
+- tapOn:
+    id: tab-profile
+- tapOn: Business details
+# A verified name is locked: the field is read-only and the change goes through a request.
+- extendedWaitUntil:
+    visible:
+      id: business-request-name-change
+    timeout: 20000
+- tapOn:
+    id: business-request-name-change
+- tapOn:
+    id: name-change-name
+- eraseText: 60
+- inputText: Sunrise Events E2E
+- tapOn:
+    id: name-change-reason
+- inputText: Registered the new name in December
+- hideKeyboard
+- tapOn:
+    id: name-change-submit
+- extendedWaitUntil:
+    visible: .*(waiting|sent|review).*
+    timeout: 20000
+# Keystone staff approve it (through the admin API, as the admin app would).
+- runScript:
+    file: scripts/approve-name-change.js
+# Back to the Business tab, then open the details again so they load the approved name.
+- back
+- back
+- tapOn: Business details
+- extendedWaitUntil:
+    visible: Sunrise Events E2E
+    timeout: 20000
+- takeScreenshot: name-changed

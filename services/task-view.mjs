@@ -41,6 +41,20 @@ export function taskDue(task, now = new Date()) {
   return { text: `Due ${due.toLocaleDateString('en-IN', { weekday: 'short' })} ${day}`, tone: 'neutral' };
 }
 
+/**
+ * The due date to send for a day picked from the calendar (YYYY-MM-DD): the last moment of that day in the phone's time zone, as an ISO
+ * instant (in India, 30 Dec becomes 2026-12-30T18:29:59.999Z). So the task reads "Due today, 11:59 pm" all through that day and turns
+ * overdue only after midnight. A bare day would be read as midnight UTC, 5:30 am in India, and show as overdue on the due day itself.
+ * Null when no real day is picked (the task then has no deadline).
+ */
+export function taskDueAt(day) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day ?? '');
+  if (!m) return null;
+  const [year, month, date] = [Number(m[1]), Number(m[2]) - 1, Number(m[3])];
+  const at = new Date(year, month, date, 23, 59, 59, 999);
+  return at.getFullYear() === year && at.getMonth() === month && at.getDate() === date ? at.toISOString() : null;
+}
+
 /** How many tasks sit in each filter. */
 export function taskCounts(rows) {
   const counts = Object.fromEntries(TASK_FILTERS.map(([key]) => [key, 0]));

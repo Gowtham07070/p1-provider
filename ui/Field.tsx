@@ -72,7 +72,7 @@ export const Field = forwardRef<ComponentRef<typeof TextInput>, FieldProps>(func
 });
 
 /** Six boxes showing a one-time code; the hidden TextInput receives the digits. */
-export function OtpBoxes({ value, length = 6, onChange, autoFocus }: { value: string; length?: number; onChange: (v: string) => void; autoFocus?: boolean }) {
+export function OtpBoxes({ value, length = 6, onChange, autoFocus, testID }: { value: string; length?: number; onChange: (v: string) => void; autoFocus?: boolean; testID?: string }) {
   const t = useTokens();
   const [focused, setFocused] = useState(!!autoFocus);
   const digits = value.split('');
@@ -100,6 +100,7 @@ export function OtpBoxes({ value, length = 6, onChange, autoFocus }: { value: st
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         accessibilityLabel={`Verification code, ${value.length} of ${length} digits entered`}
+        testID={testID}
         caretHidden
         style={styles.otpInput}
       />

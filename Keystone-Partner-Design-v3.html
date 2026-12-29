@@ -1,0 +1,821 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Keystone Partner app, design v3</title>
+<style>
+/* Keystone Partner — v3 design board.
+   Layout language studied from "MyWisdom" (Phenomenon Studio, Dribbble shot 26539805): brand band + rising sheet,
+   white cards on a soft sheet, one ink pill action, solid status tags, filled icon circles, pill settings rows,
+   floating modal cards. Colours, type, copy and screens are Keystone Partner's own (docs/PROVIDER-DESIGN-PROMPT.md). */
+:root{
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --font-display:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --board:#E6EEEC;--board-ink:#182E30;--board-muted:#4E6467;--board-card:#FFFFFF;--board-line:rgba(17,61,63,.12);
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--board);color:var(--board-ink);font-family:var(--font);line-height:1.45}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+
+/* ---------- Board ---------- */
+.board{max-width:1360px;margin:0 auto;padding:40px 32px 80px}
+.board-head{display:flex;gap:18px;align-items:center;margin-bottom:28px}
+.board-head .mark{width:56px;height:56px;border-radius:16px;background:linear-gradient(160deg,#13696D,#0C4F53);display:grid;place-items:center;box-shadow:0 10px 24px -10px rgba(12,79,83,.6)}
+.board-head .mark svg{width:40px;height:40px}
+.board-head h1{font:700 30px/1.1 var(--font-display);letter-spacing:-.7px;margin:0}
+.board-head p{margin:4px 0 0;color:var(--board-muted);font-size:15px}
+.panel{background:var(--board-card);border-radius:24px;padding:28px 30px;box-shadow:0 1px 0 var(--board-line),0 16px 36px -24px rgba(17,61,63,.35);margin-bottom:28px}
+.panel h2{font:700 21px/1.2 var(--font-display);letter-spacing:-.4px;margin:0 0 6px}
+.panel>p.lede{margin:0 0 20px;color:var(--board-muted);max-width:820px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px}
+.obs{border:1px solid var(--board-line);border-radius:18px;padding:16px 18px}
+.obs h3{margin:0 0 4px;font:600 15.5px/1.3 var(--font-display);display:flex;gap:10px;align-items:baseline}
+.obs h3 span{font:700 12px/1 var(--font);color:#0F6E72;background:#E5F3F2;border-radius:999px;padding:4px 8px}
+.obs p{margin:0;font-size:14px;color:#3F5558}
+.obs p b{color:var(--board-ink)}
+.decisions{margin:0;padding-left:20px;font-size:14.5px}
+.decisions li{margin:6px 0}
+.tok{width:100%;border-collapse:collapse;font-size:13.5px}
+.tok th,.tok td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--board-line);vertical-align:middle}
+.tok th{font-weight:600;color:var(--board-muted);font-size:12.5px;text-transform:uppercase;letter-spacing:.04em}
+.tok code{font:12.5px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace}
+.sw{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.sw i{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font:700 12px/1 var(--font);font-style:normal;box-shadow:inset 0 0 0 1px rgba(0,0,0,.08)}
+.ratio{font-variant-numeric:tabular-nums;font-weight:600}
+.ratio.pass{color:#2C754B}.ratio.fail{color:#B42335}
+.scroll-x{overflow-x:auto}
+
+.journey{margin-top:44px}
+.journey-head{display:flex;gap:14px;align-items:flex-start;margin-bottom:18px}
+.journey-head .num{font:700 15px/1 var(--font-display);color:#fff;background:#0F6E72;min-width:32px;height:32px;border-radius:999px;display:grid;place-items:center}
+.journey-head h2{font:700 22px/1.2 var(--font-display);letter-spacing:-.4px;margin:2px 0 2px}
+.journey-head p{margin:0;color:var(--board-muted);max-width:760px}
+.pair{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start}
+.frame-wrap{display:flex;flex-direction:column;gap:10px}
+.frame-label{font:600 13px/1 var(--font);color:var(--board-muted);letter-spacing:.06em;text-transform:uppercase;padding-left:14px}
+.notes{flex:1 1 260px;max-width:340px;background:var(--board-card);border-radius:20px;padding:18px 20px;font-size:13.5px;box-shadow:0 1px 0 var(--board-line)}
+.notes h4{margin:0 0 8px;font:600 14px/1.3 var(--font-display)}
+.notes ul{margin:0;padding-left:18px}
+.notes li{margin:5px 0;color:#3F5558}
+.notes code{font:12px/1 ui-monospace,SFMono-Regular,Menlo,monospace;background:#EEF4F3;border-radius:5px;padding:2px 5px;color:#182E30}
+
+/* ---------- Device ---------- */
+.device{padding:11px;background:#111617;border-radius:60px;box-shadow:0 0 0 1px #2B3335,0 30px 60px -28px rgba(10,30,32,.55)}
+.scr{width:390px;height:844px;border-radius:49px;overflow:hidden;position:relative;font-family:var(--font);color:var(--ink);background:var(--sheet);isolation:isolate}
+.island{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:122px;height:35px;border-radius:20px;background:#000;z-index:60}
+
+/* ---------- Tokens (v3) ---------- */
+.lt{
+  --band1:#13696D;--band2:#0C4F53;--onBand:#FFFFFF;--onBand2:rgba(255,255,255,.86);--bandBtn:rgba(255,255,255,.16);
+  --sheet:#EEF4F3;--surface:#FFFFFF;--ink:#182E30;--secondary:#5A6F73;--tertiary:#60767A;--link:#0F6E72;--onLink:#FFFFFF;
+  --tint:#E5F3F2;--separator:#DFE9E8;--controlEdge:#B3CAC8;--fieldEdge:#7C9694;
+  --ok:#2C754B;--okbg:#E3F1E8;--warn:#8A5A00;--warnbg:#FBF0DA;--bad:#B42335;--badbg:#FBE5E8;--badge:#D93046;
+  --gold:#D5AC68;--goldText:#8A6420;--goldbg:#F6ECD9;
+  --pill:#182E30;--onPill:#FFFFFF;--pillPress:#0B1B1C;
+  --track:#E1EAE9;--thumb:#FFFFFF;--segText:#46595C;
+  --bar:#CFE6E3;--barText:#2F4C4F;--barNow:#0F6E72;--barNowText:#FFFFFF;
+  --tagOk:#2C754B;--tagWarn:#8A5A00;--tagBad:#B42335;--tagBrand:#0F6E72;--onTag:#FFFFFF;--tagNeutral:#E1EAE9;--onTagNeutral:#3D5457;
+  --hair:rgba(17,61,63,.10);--elev:0 1px 2px rgba(17,61,63,.06),0 8px 18px -10px rgba(17,61,63,.22);
+  --elevFloat:0 2px 6px rgba(17,61,63,.10),0 24px 44px -16px rgba(17,61,63,.38);
+  --tab:#FFFFFF;--scrim:rgba(10,32,34,.48);--home:#182E30;
+  --skel:#E1EAE9;--skelHi:#F1F6F5;
+  --ticket:linear-gradient(120deg,#0F5E62 0%,#147E82 100%);--ticketGold:#E4C58E;
+}
+.dk{
+  --band1:#174A4D;--band2:#0E2E30;--onBand:#ECF8F6;--onBand2:rgba(236,248,246,.84);--bandBtn:rgba(255,255,255,.12);
+  --sheet:#0F1D1E;--surface:#1C3537;--ink:#ECF8F6;--secondary:#ACC7C4;--tertiary:#8AA6A4;--link:#6BD5D1;--onLink:#0F1D1E;
+  --tint:#24474A;--separator:#2A4547;--controlEdge:#3E6265;--fieldEdge:#6A8E8C;
+  --ok:#8FD1A6;--okbg:#1F3328;--warn:#F0C46E;--warnbg:#3A2E16;--bad:#FF9AA6;--badbg:#3E1C23;--badge:#D93046;
+  --gold:#E4C58E;--goldText:#E4C58E;--goldbg:#3A3220;
+  --pill:#ECF8F6;--onPill:#0F1D1E;--pillPress:#C9DEDB;
+  --track:#162A2B;--thumb:#2C4E51;--segText:#ACC7C4;
+  --bar:#24474A;--barText:#ACC7C4;--barNow:#6BD5D1;--barNowText:#0F1D1E;
+  --tagOk:#8FD1A6;--tagWarn:#F0C46E;--tagBad:#FF9AA6;--tagBrand:#6BD5D1;--onTag:#0F1D1E;--tagNeutral:#2A4547;--onTagNeutral:#ECF8F6;
+  --hair:rgba(255,255,255,.12);--elev:0 2px 4px rgba(0,0,0,.3),0 12px 28px -10px rgba(0,0,0,.7);
+  --elevFloat:0 2px 6px rgba(0,0,0,.4),0 26px 50px -14px rgba(0,0,0,.8);
+  --tab:#152A2B;--scrim:rgba(0,0,0,.6);--home:#ECF8F6;
+  --skel:#1C3537;--skelHi:#264548;
+  --ticket:linear-gradient(120deg,#0F6266 0%,#157F83 100%);--ticketGold:#E4C58E;
+}
+
+/* ---------- Icons ---------- */
+.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---------- Band (brand header) ---------- */
+.band{position:absolute;inset:0 0 auto 0;height:190px;color:var(--onBand);
+  background:radial-gradient(120% 90% at 85% -10%,rgba(255,255,255,.16),transparent 55%),radial-gradient(80% 70% at 0% 0%,rgba(213,172,104,.10),transparent 60%),linear-gradient(165deg,var(--band1),var(--band2))}
+.sbar{height:50px;display:flex;justify-content:space-between;align-items:center;padding:8px 34px 0 42px;font:600 16px/1 var(--font);color:var(--onBand)}
+.sbar .si{display:flex;gap:6px;align-items:center}
+.sbar svg{height:12px;fill:currentColor}
+.brandrow{display:flex;align-items:center;gap:10px;padding:6px 20px 0}
+.brandrow .logo{width:36px;height:36px;flex:none}
+.wm{flex:1;min-width:0}
+.wm b{display:block;font:600 17px/1.15 var(--font-display);letter-spacing:-.2px}
+.wm span{display:block;font:500 12.5px/1.3 var(--font);color:var(--onBand2)}
+.bbtn{width:44px;height:44px;border-radius:999px;background:var(--bandBtn);display:grid;place-items:center;position:relative;color:var(--onBand);flex:none}
+.bbtn .i{width:20px;height:20px}
+.badge{position:absolute;top:2px;right:0;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--badge);color:#fff;font:700 11px/18px var(--font);text-align:center;box-shadow:0 0 0 2px var(--band1)}
+.me{width:44px;height:44px;border-radius:999px;display:grid;place-items:center;font:700 15px/1 var(--font-display);color:#4E3608;background:linear-gradient(140deg,#F3DDB2,#D5AC68);box-shadow:0 0 0 2px rgba(255,255,255,.35);flex:none}
+
+/* ---------- Sheet ---------- */
+.sheet{position:absolute;left:0;right:0;top:106px;bottom:0;background:var(--sheet);border-radius:28px 28px 0 0;overflow-y:auto;overflow-x:hidden;padding:22px 16px 112px;scrollbar-width:none;box-shadow:0 -10px 30px -12px rgba(0,0,0,.22)}
+.sheet::-webkit-scrollbar{display:none}
+.no-tab .sheet{padding-bottom:40px}
+.has-foot .sheet{padding-bottom:120px}
+.titlebar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 2px 16px}
+.titlebar h1{font:700 26px/1.2 var(--font-display);letter-spacing:-.6px;margin:0}
+.backbar{display:flex;align-items:center;gap:6px;margin:-4px 0 16px -6px}
+.backbar .bk{width:44px;height:44px;display:grid;place-items:center;border-radius:999px;color:var(--ink)}
+.backbar h1{font:700 22px/1.2 var(--font-display);letter-spacing:-.4px;margin:0;flex:1}
+.greet h1{font:700 26px/1.2 var(--font-display);letter-spacing:-.6px;margin:0}
+.greet p{margin:2px 0 18px;color:var(--secondary);font-size:15px}
+.sh{display:flex;align-items:center;justify-content:space-between;margin:24px 2px 10px}
+.sh h2{font:700 20px/1.2 var(--font-display);letter-spacing:-.4px;margin:0}
+.lbl{font:600 13px/1.3 var(--font);color:var(--secondary);margin:20px 4px 8px}
+.lbl:first-child{margin-top:0}
+.more{display:inline-flex;align-items:center;gap:2px;height:32px;padding:0 10px 0 14px;border-radius:999px;background:var(--surface);box-shadow:0 0 0 1px var(--hair);font:500 14px/1 var(--font);color:var(--ink)}
+.more .i{width:16px;height:16px}
+.mt8{margin-top:8px}.mt12{margin-top:12px}.mt16{margin-top:16px}.mt20{margin-top:20px}
+.stack{display:flex;flex-direction:column;gap:8px}
+
+/* ---------- Cards ---------- */
+.card{background:var(--surface);border-radius:18px;box-shadow:0 0 0 1px var(--hair),var(--elev);padding:14px 16px;position:relative}
+.icc{width:32px;height:32px;border-radius:999px;background:var(--link);color:var(--onLink);display:grid;place-items:center;flex:none}
+.icc .i{width:17px;height:17px;stroke-width:2}
+.icc.ok{background:var(--tagOk);color:var(--onTag)}
+.icc.warn{background:var(--tagWarn);color:var(--onTag)}
+.icc.bad{background:var(--tagBad);color:var(--onTag)}
+.icc.soft{background:var(--tint);color:var(--link)}
+.icc.lg{width:40px;height:40px}.icc.lg .i{width:20px;height:20px}
+
+.tag{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 10px;border-radius:999px;font:600 12.5px/1 var(--font);white-space:nowrap;background:var(--tagBrand);color:var(--onTag);flex:none}
+.tag .i{width:13px;height:13px;stroke-width:2.2}
+.tag.ok{background:var(--tagOk)}.tag.warn{background:var(--tagWarn)}.tag.bad{background:var(--tagBad)}
+.tag.neutral{background:var(--tagNeutral);color:var(--onTagNeutral)}
+.tag.lg{height:32px;padding:0 14px;font-size:14.5px}
+
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tile{padding:12px 14px 14px;min-height:76px}
+.tile small{display:block;font:500 13.5px/1.3 var(--font);color:var(--secondary);padding-right:36px}
+.tile b{display:block;font:600 17px/1.3 var(--font-display);margin-top:4px;letter-spacing:-.2px}
+.tile b.bad{color:var(--bad)}
+.tile .icc{position:absolute;top:12px;right:12px;width:28px;height:28px}
+.tile .icc .i{width:15px;height:15px}
+
+.chart{margin-top:8px;padding:14px 16px 16px}
+.ch-top{display:flex;justify-content:space-between;align-items:center}
+.ch-top small{font:500 13.5px/1.3 var(--font);color:var(--secondary)}
+.drop{display:inline-flex;align-items:center;gap:4px;height:32px;padding:0 10px 0 12px;border-radius:999px;background:var(--sheet);font:500 13.5px/1 var(--font);color:var(--ink)}
+.drop .i{width:15px;height:15px}
+.ch-body{display:flex;justify-content:space-between;align-items:flex-end;margin-top:8px}
+.ch-body .big b{font:700 30px/1 var(--font-display);letter-spacing:-.8px;font-variant-numeric:tabular-nums}
+.ch-body .big small{display:block;font:500 13px/1.3 var(--font);color:var(--secondary);margin-top:4px}
+.bars{display:flex;align-items:flex-end;gap:5px;height:96px;padding-bottom:1px;border-bottom:1px solid var(--separator)}
+.bar{width:27px;border-radius:7px 7px 3px 3px;background:var(--bar);display:flex;align-items:flex-end;justify-content:center;padding-bottom:5px;font:600 11.5px/1 var(--font);color:var(--barText)}
+.bar.now{background:var(--barNow);color:var(--barNowText)}
+
+/* alert card (critical, from the reference's "Potential fall detected") */
+.alert{padding:16px}
+.al-top{display:flex;gap:12px;align-items:flex-start}
+.al-top .t{flex:1;min-width:0}
+.al-top b{display:block;font:600 17px/1.3 var(--font-display);letter-spacing:-.2px}
+.al-top small{display:block;font:400 14.5px/1.35 var(--font);color:var(--secondary);margin-top:2px}
+.al-top .when{display:flex;align-items:center;gap:5px;margin-top:8px;font:600 13px/1.2 var(--font);color:var(--warn)}
+.al-top .when .i{width:15px;height:15px}
+.al-top .when.muted{color:var(--secondary);font-weight:500}
+.udot{width:9px;height:9px;border-radius:999px;background:var(--link);margin-top:6px;flex:none}
+.alert .btn{margin-top:14px}
+.alert .btnrow{margin-top:14px}
+
+/* list cards */
+.lc .lc-top{display:flex;align-items:center;gap:12px}
+.lc .t{flex:1;min-width:0}
+.lc .t b{display:block;font:600 16px/1.3 var(--font-display);letter-spacing:-.15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lc .t small{display:block;font:400 13.5px/1.35 var(--font);color:var(--secondary);margin-top:1px}
+.lc .meta{margin:10px 0 0 44px;font:400 13.5px/1.35 var(--font);color:var(--secondary)}
+.lc .meta strong{color:var(--ink);font-weight:600}
+.lc-act{display:flex;gap:8px;margin-top:12px}
+.lc.compact{padding:12px 14px}
+.lc.dashed{background:transparent;box-shadow:none;border:1.5px dashed var(--controlEdge)}
+.chev{color:var(--tertiary)}
+.dot-sep{display:inline-block;width:3px;height:3px;border-radius:9px;background:currentColor;vertical-align:middle;margin:0 6px;opacity:.8}
+
+/* group header (from the reference's person groups) */
+.grp{margin-top:18px}
+.grp:first-of-type{margin-top:6px}
+.gh{display:flex;align-items:center;gap:10px;padding:4px 2px 10px;width:100%;text-align:left}
+.gh b{font:600 15.5px/1.2 var(--font);flex:1}
+.gh .count{font:600 13px/1;color:var(--secondary);margin-left:6px}
+.cb{width:32px;height:32px;border-radius:999px;background:var(--surface);box-shadow:0 0 0 1px var(--hair);display:grid;place-items:center;color:var(--ink);flex:none;transition:transform .2s ease}
+.cb .i{width:16px;height:16px}
+.grp.collapsed .gbody{display:none}
+.grp.collapsed .gh .cb.tog{transform:rotate(180deg)}
+
+/* avatars */
+.av{width:40px;height:40px;border-radius:999px;display:grid;place-items:center;font:700 14px/1 var(--font-display);flex:none;background:var(--tint);color:var(--link)}
+.av.gold{background:var(--goldbg);color:var(--goldText)}
+.av.warm{background:var(--warnbg);color:var(--warn)}
+.av.rose{background:var(--badbg);color:var(--bad)}
+.av.sm{width:30px;height:30px;font-size:12px}
+.av.brand{background:linear-gradient(160deg,var(--band1),var(--band2))}
+.av.brand svg{width:26px;height:26px}
+
+/* buttons: one ink pill for the main action, outline pill for secondary */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:52px;padding:0 22px;border-radius:999px;font:600 16.5px/1 var(--font);width:100%;transition:transform 60ms ease,background-color 60ms ease}
+.btn .i{width:18px;height:18px;stroke-width:2}
+.btn:active{transform:scale(.98)}
+.btn.ink{background:var(--pill);color:var(--onPill)}
+.btn.ink:active{background:var(--pillPress)}
+.btn.out{background:var(--surface);color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--controlEdge)}
+.btn.danger{background:var(--surface);color:var(--bad);box-shadow:inset 0 0 0 1.5px var(--bad)}
+.btn.sm{height:44px;font-size:15px;padding:0 16px}
+.btn.xs{height:40px;width:auto;font-size:14.5px;padding:0 16px;gap:6px}
+.btn.xs .i{width:16px;height:16px}
+.btn.grow{flex:1;width:auto}
+.btnrow{display:flex;gap:10px}
+.btnrow .btn{flex:1;width:auto;padding:0 12px}
+.cbtn{width:44px;height:44px;border-radius:999px;background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--controlEdge);display:grid;place-items:center;color:var(--ink);flex:none}
+.cbtn .i{width:18px;height:18px}
+
+/* search + chips */
+.search{display:flex;align-items:center;gap:10px;height:48px;border-radius:999px;background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--fieldEdge);padding:0 16px;color:var(--secondary);font-size:15.5px}
+.search .i{color:var(--tertiary)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{height:36px;padding:0 14px;border-radius:999px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--controlEdge);font:500 14px/1 var(--font);color:var(--ink);display:inline-flex;align-items:center;gap:6px}
+.chip em{font-style:normal;font-weight:600;color:var(--secondary);font-variant-numeric:tabular-nums}
+.chip.on{background:var(--pill);color:var(--onPill);box-shadow:none}
+.chip.on em{color:var(--onPill);opacity:.8}
+
+/* segmented control (from the reference's Display and text size) */
+.seg{display:flex;background:var(--track);border-radius:999px;padding:4px;position:relative;height:46px}
+.seg button{flex:1;position:relative;z-index:1;font:500 14.5px/1 var(--font);color:var(--segText);border-radius:999px;transition:color .2s ease}
+.seg button.on{color:var(--ink);font-weight:600}
+.seg .thumb{position:absolute;top:4px;bottom:4px;left:4px;border-radius:999px;background:var(--thumb);box-shadow:0 1px 3px rgba(17,61,63,.16),0 4px 10px -4px rgba(17,61,63,.25);transition:transform .25s cubic-bezier(.2,.8,.2,1)}
+
+/* pill rows (settings) */
+.prow{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:10px 16px 10px 12px;border-radius:20px;background:var(--surface);box-shadow:0 0 0 1px var(--hair),var(--elev);text-align:left}
+.prow .t{flex:1;min-width:0}
+.prow .t b{display:block;font:500 16px/1.3 var(--font)}
+.prow .t small{display:block;font:400 13px/1.3 var(--font);color:var(--secondary)}
+.prow .tr{color:var(--tertiary);width:18px;height:18px}
+.prow .val{font:600 14.5px/1 var(--font);color:var(--secondary);font-variant-numeric:tabular-nums}
+
+/* key-value pill rows (from the reference's profile details) */
+.kv{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 16px;border-radius:18px;background:var(--surface);box-shadow:0 0 0 1px var(--hair),var(--elev)}
+.kv span{font:400 14px/1.3 var(--font);color:var(--secondary);flex:1}
+.kv b{font:500 15.5px/1.3 var(--font);text-align:right}
+.kv .i{color:var(--tertiary);width:18px;height:18px}
+.kvlist .kv2{display:flex;align-items:center;gap:12px;padding:10px 0}
+.kvlist .kv2>span{width:96px;font:400 14px/1.3 var(--font);color:var(--secondary)}
+.kvlist .kv2>b{display:flex;align-items:center;gap:10px;font:600 15.5px/1.3 var(--font)}
+
+/* banner */
+.banner{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:16px;font:500 14px/1.4 var(--font)}
+.banner .i{width:18px;height:18px;margin-top:1px}
+.banner.warn{background:var(--warnbg);color:var(--warn)}
+.banner.info{background:var(--tint);color:var(--ink)}
+.banner.info .i{color:var(--link)}
+
+/* hero ticket (kept from v2) */
+.ticket{display:flex;border-radius:24px;background:var(--ticket);color:#fff;overflow:hidden;position:relative;box-shadow:0 14px 30px -14px rgba(12,79,83,.65)}
+.ticket::after{content:"";position:absolute;inset:0;background:radial-gradient(90% 120% at 100% 0%,rgba(255,255,255,.14),transparent 55%);pointer-events:none}
+.tk-date{width:88px;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px 0;border-right:2px dashed rgba(255,255,255,.32);position:relative}
+.tk-date::before,.tk-date::after{content:"";position:absolute;right:-10px;width:18px;height:18px;border-radius:99px;background:var(--sheet)}
+.tk-date::before{top:-9px}.tk-date::after{bottom:-9px}
+.tk-date b{font:700 30px/1 var(--font-display);color:var(--ticketGold);letter-spacing:-.6px}
+.tk-date span{font:700 12px/1.2 var(--font);letter-spacing:.12em;color:var(--ticketGold);margin-top:2px}
+.tk-date small{font:500 12.5px/1.2 var(--font);color:rgba(255,255,255,.86);margin-top:4px}
+.tk-main{padding:16px 18px;min-width:0}
+.tk-main small{font:600 12.5px/1.2 var(--font);color:rgba(255,255,255,.86);letter-spacing:.02em}
+.tk-main h3{font:700 19px/1.22 var(--font-display);letter-spacing:-.4px;margin:4px 0 4px}
+.tk-main span{display:block;font:400 13.5px/1.35 var(--font);color:rgba(255,255,255,.88)}
+
+/* progress segments (from the reference's modal steps) */
+.segs{display:flex;gap:6px;margin:12px 0 4px}
+.segs i{flex:1;height:5px;border-radius:9px;background:var(--track)}
+.segs i.on{background:var(--link)}
+
+/* tab bar */
+.tabbar{position:absolute;left:0;right:0;bottom:0;height:86px;background:var(--tab);box-shadow:0 -1px 0 var(--hair),0 -10px 24px -14px rgba(0,0,0,.22);display:flex;padding:8px 6px 0;z-index:20}
+.tabbar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;color:var(--tertiary);font:500 12px/1.2 var(--font);position:relative;min-height:48px}
+.tabbar button .i{width:23px;height:23px}
+.tabbar button.on{color:var(--ink);font-weight:700}
+.tabbar button.on .i{stroke-width:2.3}
+.tabbar .tbadge{position:absolute;top:-3px;left:calc(50% + 6px);min-width:17px;height:17px;border-radius:99px;background:var(--badge);color:#fff;font:700 10.5px/17px var(--font);text-align:center;padding:0 4px}
+.homebar{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);width:136px;height:5px;border-radius:9px;background:var(--home);z-index:40}
+
+/* sticky footer for pushed screens */
+.foot{position:absolute;left:0;right:0;bottom:0;padding:12px 16px 30px;background:var(--surface);box-shadow:0 -1px 0 var(--hair),0 -12px 28px -16px rgba(0,0,0,.25);z-index:20}
+
+/* profile-style band (from the reference's person detail) */
+.pband .band{height:200px}
+.pband .sheet{top:150px;padding-top:62px}
+.pnav{display:flex;justify-content:space-between;padding:4px 16px 0}
+.hero-av{position:absolute;top:92px;left:50%;transform:translateX(-50%);width:104px;height:104px;border-radius:999px;background:var(--goldbg);color:var(--goldText);display:grid;place-items:center;z-index:5;box-shadow:0 0 0 5px var(--sheet),0 14px 26px -10px rgba(0,0,0,.35)}
+.hero-av .i{width:44px;height:44px;stroke-width:1.6}
+.ptitle{text-align:center}
+.ptitle h1{font:700 26px/1.2 var(--font-display);letter-spacing:-.6px;margin:0 0 10px}
+.para{font:400 15px/1.5 var(--font);margin:0}
+.pchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.pchips span{height:30px;padding:0 12px;border-radius:999px;background:var(--tint);color:var(--ink);font:500 13.5px/30px var(--font)}
+
+/* modal card (floating, inset from the edges) */
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:30}
+.modal{position:absolute;left:8px;right:8px;bottom:8px;background:var(--surface);border-radius:32px;padding:22px 20px 20px;z-index:31;box-shadow:var(--elevFloat)}
+.modal .mh{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.modal h2{font:700 22px/1.2 var(--font-display);letter-spacing:-.4px;margin:0}
+.modal p.sub{margin:4px 0 0;color:var(--secondary);font-size:14.5px}
+.modal .x{width:44px;height:44px;margin:-10px -10px 0 0;display:grid;place-items:center;border-radius:999px;color:var(--ink)}
+.field-l{font:500 14px/1.3 var(--font);color:var(--secondary);margin:18px 2px 8px}
+.fieldbox{display:flex;align-items:center;gap:10px;height:56px;border-radius:999px;padding:0 16px 0 10px;background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--fieldEdge);font:500 16px/1 var(--font)}
+.fieldbox .grow{flex:1}
+.fieldbox .i.tr{color:var(--secondary)}
+.fieldbox.plain{padding-left:18px}
+.fieldbox .ph{color:var(--tertiary);font-weight:400}
+.hint{font:400 13px/1.35 var(--font);color:var(--secondary);margin:6px 4px 0}
+.handle{width:40px;height:5px;border-radius:9px;background:var(--controlEdge);margin:-10px auto 14px}
+
+/* time rows (from the reference's Expected activity) */
+.trow{display:flex;align-items:center;gap:8px}
+.tbox{flex:1;height:52px;border-radius:18px;background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--fieldEdge);display:flex;align-items:center;padding:0 16px;font:500 16px/1 var(--font);font-variant-numeric:tabular-nums}
+.tbox.ph{color:var(--tertiary);font-weight:400}
+.trow .dash{color:var(--secondary)}
+
+/* messages */
+.msg{display:flex;gap:12px;align-items:center;padding:12px 14px}
+.msg .t{flex:1;min-width:0}
+.msg .t .r1{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.msg .t b{font:600 16px/1.3 var(--font-display)}
+.msg .t time{font:500 12.5px/1 var(--font);color:var(--secondary);flex:none}
+.msg .t .r2{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:2px}
+.msg .t p{margin:0;font:400 14px/1.35 var(--font);color:var(--secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msg.unread .t p{color:var(--ink);font-weight:500}
+.cnt{min-width:22px;height:22px;border-radius:99px;background:var(--badge);color:#fff;font:700 12px/22px var(--font);text-align:center;padding:0 6px;flex:none}
+.online{display:inline-flex;align-items:center;gap:5px;font:600 12px/1 var(--font);color:var(--ok);margin-left:6px}
+.online::before{content:"";width:7px;height:7px;border-radius:9px;background:currentColor}
+
+/* profile card (business) */
+.biz{display:flex;gap:14px;align-items:center;padding:16px}
+.biz .av{width:56px;height:56px;font-size:19px}
+.biz b{display:block;font:700 18px/1.25 var(--font-display);letter-spacing:-.3px}
+.biz small{display:block;font:400 13.5px/1.35 var(--font);color:var(--secondary)}
+.biz .tags{display:flex;gap:6px;margin-top:8px}
+
+/* offline strip: the same on every page, under the status bar */
+.ostrip{position:absolute;top:50px;left:0;right:0;z-index:25;display:flex;align-items:center;justify-content:center;gap:8px;padding:8px 14px;background:var(--ink);color:var(--sheet);font:600 13px/1.3 var(--font)}
+.ostrip .i{width:16px;height:16px}
+.ostrip button{border:1px solid currentColor;border-radius:999px;padding:3px 10px;font:700 13px/1 var(--font);color:inherit;margin-left:2px}
+.offline-frame .band{height:230px}
+.offline-frame .band .brandrow{margin-top:54px}
+.offline-frame .sheet{top:160px}
+
+/* states */
+.state{text-align:center;padding:40px 18px 0}
+.state .orb{width:120px;height:120px;border-radius:999px;margin:0 auto 22px;background:radial-gradient(circle at 35% 30%,var(--surface),var(--tint));display:grid;place-items:center;color:var(--link);box-shadow:0 0 0 1px var(--hair),var(--elev)}
+.state .orb .i{width:50px;height:50px;stroke-width:1.5}
+.state h2{font:700 22px/1.25 var(--font-display);letter-spacing:-.4px;margin:0 0 8px}
+.state p{margin:0 auto 24px;color:var(--secondary);font-size:15px;max-width:300px}
+.state .btn{width:auto;padding:0 28px}
+
+/* skeleton */
+.sk{background:linear-gradient(100deg,var(--skel) 30%,var(--skelHi) 50%,var(--skel) 70%);background-size:300% 100%;animation:shimmer 1.3s linear infinite;border-radius:10px}
+@keyframes shimmer{from{background-position:100% 0}to{background-position:0 0}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}.seg .thumb,.btn,.cb{transition:none}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="ksCream" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fffaf2"/><stop offset=".53" stop-color="#f3e3c9"/><stop offset="1" stop-color="#debb8b"/></linearGradient>
+    <linearGradient id="ksGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f8d582"/><stop offset=".52" stop-color="#d5ac68"/><stop offset="1" stop-color="#bf8438"/></linearGradient>
+    <symbol id="ks" viewBox="0 0 512 512">
+      <path d="M205 72 Q256 54 307 72 L288 158 Q256 145 224 158 Z" fill="url(#ksGold)"/>
+      <circle cx="141" cy="175" r="27" fill="url(#ksCream)"/>
+      <circle cx="371" cy="175" r="27" fill="url(#ksCream)"/>
+      <path d="M119 220 C154 209 197 181 223 166 C208 195 209 214 228 232 C191 246 166 268 146 303 C129 333 114 374 103 423 C92 375 93 321 99 277 C103 249 108 231 119 220 Z" fill="url(#ksCream)"/>
+      <path d="M393 220 C358 209 315 181 289 166 C304 195 303 214 284 232 C321 246 346 268 366 303 C383 333 398 374 409 423 C420 375 419 321 413 277 C409 249 404 231 393 220 Z" fill="url(#ksCream)"/>
+      <path d="M123 409 C129 333 154 290 204 256 C164 315 149 374 142 403 Z" fill="url(#ksGold)"/>
+      <path d="M389 409 C383 333 358 290 308 256 C348 315 363 374 370 403 Z" fill="url(#ksGold)"/>
+      <path d="M256 243 C263 265 273 276 296 284 C273 291 263 302 256 324 C249 302 239 291 216 284 C239 276 249 265 256 243 Z" fill="url(#ksGold)"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="board">
+  <header class="board-head">
+    <div class="mark"><svg aria-hidden="true"><use href="#ks"/></svg></div>
+    <div>
+      <h1>Keystone Partner app, design v3</h1>
+      <p>A restyle of the Partner app using the layout patterns of MyWisdom by Phenomenon Studio (Dribbble shot 26539805). Same screens, copy and brand as v2; every frame in light and dark.</p>
+    </div>
+  </header>
+
+  <section class="panel" aria-labelledby="a-title">
+    <h2 id="a-title">What the reference does</h2>
+    <p class="lede">MyWisdom is a home-safety app for older adults and their families. It has to be calm, readable at large text sizes and clear in an alert. Those are the same needs as a busy partner using one hand between site visits. These are the patterns worth taking, and how each one lands in Keystone Partner.</p>
+    <div class="cols">
+      <div class="obs"><h3><span>1</span>Brand band, rising sheet</h3><p>A green header carries the logo, bell and avatar. All content sits on a light sheet with 28 px top corners that overlaps the band. <b>v3:</b> Keystone teal band with the cream-and-gold symbol; colour stays in that strip so the content stays calm.</p></div>
+      <div class="obs"><h3><span>2</span>White cards on a soft sheet</h3><p>Depth comes from the step between a tinted sheet and white cards, with a hairline and a faint shadow, not heavy elevation. <b>v3:</b> new <code>sheet</code> token one step darker than <code>foundation</code>; cards keep the client's hairline-plus-soft-shadow rule.</p></div>
+      <div class="obs"><h3><span>3</span>One action colour</h3><p>Every main action (Invite user, Add sensor, Continue, Dismiss) is a near-black pill. Secondary actions are outlined white pills; red is saved for Emergency. <b>v3:</b> <code>pill</code> = ink in light, inverted in dark. Teal is no longer the button colour, so it's free to mean "Keystone".</p></div>
+      <div class="obs"><h3><span>4</span>Solid status tags</h3><p>Status is a small filled pill (Active, Pending), visible at a glance in a long list. <b>v3:</b> solid ok / warn / bad / brand / neutral tags with white text in light mode and dark text in dark mode. Status always has words as well as colour.</p></div>
+      <div class="obs"><h3><span>5</span>Icons in filled circles</h3><p>Every row and tile starts with a small filled brand circle, which gives the lists an even rhythm. <b>v3:</b> 32 px <code>icc</code> circles in <code>link</code>, or in the status colour when the row needs attention.</p></div>
+      <div class="obs"><h3><span>6</span>Collapsible groups</h3><p>Cards are grouped under a person, with round collapse and action buttons on the header. <b>v3:</b> Leads and Bookings group by what you have to do (New invitations, Quoted, Needs your answer) and collapse.</p></div>
+      <div class="obs"><h3><span>7</span>Settings as pill rows</h3><p>Each setting is its own rounded row. A chevron means "opens here" and ↗ means "leaves the app". <b>v3:</b> the Business tab uses the same rows and the same two trailing icons.</p></div>
+      <div class="obs"><h3><span>8</span>Text size up front</h3><p>"Display and text size" (Standard / Enhanced / Maximized) is the first setting. <b>v3:</b> Appearance and Text size are segmented controls at the top of Business.</p></div>
+      <div class="obs"><h3><span>9</span>Floating modal cards</h3><p>Modals float 8 px from the screen edges with a title, a close button, step bars and a Cancel / Continue pair. <b>v3:</b> the quote builder and every confirmation step use this card.</p></div>
+      <div class="obs"><h3><span>10</span>The alert card</h3><p>"Potential fall detected": an icon, a plain sentence, the time and source, an unread dot, then one big action. <b>v3:</b> the "Needs you" card on Today (a lead about to expire) and the cards in Notifications.</p></div>
+      <div class="obs"><h3><span>11</span>Soft data</h3><p>Pale mint bars with the day letters inside them, next to one big number. <b>v3:</b> monthly earnings, with the current month in solid <code>link</code>.</p></div>
+      <div class="obs"><h3><span>12</span>Kind empty states</h3><p>An illustration, a sentence about why it's empty, and what happens next. <b>v3:</b> an icon orb plus the v2 copy for empty, offline and loading.</p></div>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="d-title">
+    <h2 id="d-title">Decisions to confirm with the client</h2>
+    <p class="lede">v3 changes some rules in the current design brief. Each change is listed here so it can be approved or rolled back one at a time.</p>
+    <ol class="decisions">
+      <li><b>Primary button:</b> the raised 3D teal button becomes a flat ink pill (<code>pill</code> / <code>onPill</code>). It still sinks on press (scale 0.98, 60 ms) and keeps the light haptic.</li>
+      <li><b>Page background:</b> content sits on a new <code>sheet</code> colour (#EEF4F3 light, #0F1D1E dark) instead of <code>foundation</code>, so white cards separate from it without stronger shadows.</li>
+      <li><b>Header:</b> the brand band (logo, bell, avatar) appears on every main tab, not only Today. Screen titles drop from Large title 32 to Title 26 and sit inside the sheet.</li>
+      <li><b>Lists:</b> grouped lists with inset dividers become separate cards with 8 px gaps, under collapsible group headers.</li>
+      <li><b>Tags:</b> tinted tags become solid fills. Each pair is checked for AA in the table below.</li>
+      <li><b>New setting:</b> Text size (Standard / Large / Largest) added next to Appearance.</li>
+      <li><b>Side padding:</b> cards use 16 px instead of 20, as in the reference, which gives lists more width. The band keeps 20.</li>
+      <li><b>Kept from v2:</b> the 5 tabs, the event ticket as the one hero surface, gold for decoration only, all copy, the confirmation before every state change, no spinners, and filter chips that wrap.</li>
+    </ol>
+  </section>
+
+  <section class="panel" aria-labelledby="t-title">
+    <h2 id="t-title">New and changed tokens, with live contrast checks</h2>
+    <p class="lede">The page computes these ratios from the token values (WCAG 2.x). Text needs 4.5:1; icons and large text need 3:1. Tertiary text is never placed on <code>sheet</code>: it's only used on <code>surface</code>. Outline buttons and chips keep the lighter <code>controlEdge</code>, because their label identifies the control; text fields get the new, darker <code>fieldEdge</code>, because the edge is what shows there's a field. Frames scroll: drag or wheel inside a phone to see the rest of the screen.</p>
+    <div class="scroll-x"><table class="tok" id="tokTable"><thead><tr><th>Token pair</th><th>Use</th><th>Light</th><th>Ratio</th><th>Dark</th><th>Ratio</th><th>Needs</th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <main id="journeys"></main>
+</div>
+
+<script>
+/* ---------- icons (24-grid stroke paths from provider/ui/iconPaths.ts, plus a few new ones) ---------- */
+const P = {
+  home:'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
+  calendar:'M4 6.5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2V19a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 10h16M8 2.5v3.5M16 2.5v3.5',
+  chat:'M20 11.5a8 8 0 0 1-11.6 7.1L4 20l1.4-4.2A8 8 0 1 1 20 11.5z',
+  user:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20.5a7.5 7.5 0 0 1 15 0',
+  bell:'M6 16v-5a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0',
+  search:'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
+  plus:'M12 5v14M5 12h14',
+  back:'M15 5l-7 7 7 7',
+  chev:'M9 6l6 6-6 6',
+  down:'M6 9l6 6 6-6',
+  up:'M6 15l6-6 6 6',
+  ext:'M7 17 17 7M9 7h8v8',
+  pin:'M12 21s7-6.1 7-11.5A7 7 0 0 0 5 9.5C5 14.9 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+  star:'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z',
+  check:'M5 12.5l4.5 4.5L19 7.5',
+  clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
+  rupee:'M7 4h10M7 8.5h10M9.5 4c5 0 5 9-1 9H7l8 7',
+  info:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.8h.01',
+  shield:'M12 3l7.5 3v5.5c0 4.6-3.1 8.1-7.5 9.5-4.4-1.4-7.5-4.9-7.5-9.5V6zM9 12l2 2 4-4',
+  wifioff:'M3 3l18 18M8.5 16.4a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 4.3-2.5M19 12.9a10 10 0 0 0-2.4-1.7M2 9.4a15 15 0 0 1 4.4-2.7M22 9.4A15 15 0 0 0 10.9 5M12 20h.01',
+  alert:'M12 3.5l9.5 16.5h-19zM12 10v4.5M12 17.3h.01',
+  sparkle:'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z',
+  wallet:'M4 7a2 2 0 0 1 2-2h11v4M4 7v11a2 2 0 0 0 2 2h14V9H6a2 2 0 0 1-2-2zM16 14.5h.01',
+  cash:'M3 7h18v10H3zM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM6.5 10v4M17.5 10v4',
+  bank:'M3 10l9-6 9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20.5h18',
+  upi:'M4 5h6v6H4zM14 5h6v6h-6zM4 15h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 19h2M18 14h2',
+  lock:'M6 11h12v9.5H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
+  x:'M6 6l12 12M18 6L6 18',
+  help:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6M12 17h.01',
+  list:'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
+  phone:'M5 4h3.5L10 8.5l-2 1.3a11 11 0 0 0 6.2 6.2l1.3-2 4.5 1.5V19a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z',
+  edit:'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
+  venue:'M3.5 21V10l8.5-6 8.5 6v11M9 21v-5a3 3 0 0 1 6 0v5M2 21h20',
+  decor:'M12 14a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM12 9V3.5M12 14v6.5M9.5 11.5H4M14.5 11.5H20M10.2 9.7 6.5 6M13.8 13.3l3.7 3.7M13.8 9.7l3.7-3.7M10.2 13.3 6.5 17',
+  cake:'M4 21v-7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7M3 21h18M4 16.2c2 1.4 4 1.4 6 0s4-1.4 6 0 3 1 4 0M12 12V8.5M12 6c.8-.8.8-1.7 0-2.5-.8.8-.8 1.7 0 2.5z',
+  ring:'M12 21a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM9.5 8 8 4h8l-1.5 4',
+  briefcase:'M3 8h18v12H3zM8.5 8V5h7v3M3 13h18',
+  doc:'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h4',
+  receipt:'M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21zM9 8h6M9 12h6M9 16h3.5',
+  dots:'M5 12h.01M12 12h.01M19 12h.01',
+  logout:'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',
+  eye:'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  lifebuoy:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5.6 5.6l3.6 3.6M14.8 14.8l3.6 3.6M18.4 5.6l-3.6 3.6M9.2 14.8l-3.6 3.6',
+  moon:'M20.5 13.5A8.5 8.5 0 0 1 10.5 3.5a8.5 8.5 0 1 0 10 10z',
+  textsize:'M3 19 8 6l5 13M4.8 15h6.4M14 19l3.5-9 3.5 9M15.2 16h4.6',
+  trash:'M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5',
+  users:'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14a6.5 6.5 0 0 1 3.5 6',
+};
+const ic = (n, cls='') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true"${n==='dots'?' style="stroke-width:3.4"':''}><path d="${P[n]}"/></svg>`;
+const logo = (cls='logo') => `<svg class="${cls}" viewBox="0 0 512 512" aria-hidden="true"><use href="#ks"/></svg>`;
+
+/* ---------- small builders ---------- */
+const tag  = (t, k='', icon) => `<span class="tag ${k}">${icon?ic(icon):''}${t}</span>`;
+const icc  = (n, k='') => `<span class="icc ${k}">${ic(n)}</span>`;
+const av   = (t, k='', sm) => `<span class="av ${k} ${sm?'sm':''}">${t}</span>`;
+const inr  = n => '₹' + n.toLocaleString('en-IN');
+const sep  = '<span class="dot-sep" aria-hidden="true"></span>';
+const sh   = (t, right='') => `<div class="sh"><h2>${t}</h2>${right}</div>`;
+const seeAll = (t='See all') => `<button class="more" type="button">${t}${ic('chev')}</button>`;
+const prow = (icon, title, sub, trail='chev', k='') => `<button class="prow" type="button">${icc(icon,k)}<span class="t"><b>${title}</b>${sub?`<small>${sub}</small>`:''}</span>${trail==='ext'?ic('ext','tr'):trail==='chev'?ic('chev','tr'):trail}</button>`;
+const kv   = (label, value, icon) => `<div class="kv"><span>${label}</span><b>${value}</b>${icon?ic(icon):''}</div>`;
+const seg  = (opts, on=0) => `<div class="seg" data-seg role="radiogroup"><span class="thumb" style="width:calc((100% - 8px)/${opts.length});transform:translateX(${on*100}%)"></span>${opts.map((o,i)=>`<button type="button" role="radio" aria-checked="${i===on}" class="${i===on?'on':''}">${o}</button>`).join('')}</div>`;
+const group = (title, lead, count, body, collapsed=false) => `<div class="grp ${collapsed?'collapsed':''}"><button class="gh" type="button" data-collapse aria-expanded="${!collapsed}">${lead}<b>${title}<span class="count">${count}</span></b><span class="cb tog">${ic('up')}</span></button><div class="gbody stack">${body}</div></div>`;
+const leadCard = ({icon='ring', title, sub, t, meta, action='Send a quote', actIcon='edit', k=''}) => `<div class="card lc ${k}"><div class="lc-top">${icc(icon)}<div class="t"><b>${title}</b><small>${sub}</small></div>${t||''}</div>${meta?`<div class="meta">${meta}</div>`:''}${action?`<div class="lc-act"><button class="btn out sm grow" type="button">${ic(actIcon)}${action}</button><button class="cbtn" type="button" aria-label="More options">${ic('dots')}</button></div>`:''}</div>`;
+const rowCard = (icon, title, sub, trail, k='') => `<div class="card lc compact"><div class="lc-top">${typeof icon==='string' && icon.startsWith('<') ? icon : icc(icon,k)}<div class="t"><b>${title}</b><small>${sub}</small></div>${trail||''}</div></div>`;
+
+const statusIcons = `<span class="si"><svg viewBox="0 0 18 12" width="18"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12" width="16"><path d="M8 11.5 5.6 9a3.4 3.4 0 0 1 4.8 0zM3.4 6.9a6.5 6.5 0 0 1 9.2 0l-1.4 1.4a4.5 4.5 0 0 0-6.4 0zM1.2 4.7a9.6 9.6 0 0 1 13.6 0l-1.4 1.4a7.6 7.6 0 0 0-10.8 0z"/></svg><svg viewBox="0 0 27 13" width="27"><rect x=".5" y=".5" width="23" height="12" rx="3.5" fill="none" stroke="currentColor" opacity=".45"/><rect x="2.5" y="2.5" width="19" height="8" rx="2"/><rect x="24.5" y="4.5" width="2" height="4" rx="1" opacity=".45"/></svg></span>`;
+
+const TABS = [['Today','home'],['Leads','sparkle'],['Bookings','calendar'],['Messages','chat',2],['Business','briefcase']];
+const tabbar = active => `<nav class="tabbar" aria-label="Main">${TABS.map(([t,i,b])=>`<button type="button" class="${t===active?'on':''}" ${t===active?'aria-current="page"':''}>${ic(i)}${b?`<span class="tbadge">${b}</span>`:''}${t}</button>`).join('')}</nav>`;
+
+const brandBand = (unread=3) => `<div class="band"><div class="sbar"><span>9:41</span>${statusIcons}</div><div class="brandrow">${logo()}<div class="wm"><b>Keystone Partner</b><span>The Bloom Studio</span></div><button class="bbtn" type="button" aria-label="Notifications, ${unread} unread">${ic('bell')}${unread?`<span class="badge">${unread}</span>`:''}</button><span class="me" aria-label="Kavya Menon">KM</span></div></div>`;
+const profileBand = (heroIcon, rightIcon='dots', rightLabel='More options') => `<div class="band"><div class="sbar"><span>9:41</span>${statusIcons}</div><div class="pnav"><button class="bbtn" type="button" aria-label="Back">${ic('back')}</button><button class="bbtn" type="button" aria-label="${rightLabel}">${ic(rightIcon)}</button></div></div><div class="hero-av">${ic(heroIcon)}</div>`;
+
+/* ---------- screens ---------- */
+const S = {};
+
+S.Today = () => ({ tab:'Today', body:`
+  <div class="greet"><h1>Good morning, Kavya</h1><p>3 things need you today.</p></div>
+  <div class="card alert">
+    <div class="al-top">${icc('sparkle','warn')}<div class="t"><b>New lead: Engagement ceremony</b><small>Sun 20 Dec${sep}JP Nagar${sep}200 guests</small><span class="when">${ic('clock')}Reply in 31 min</span></div><span class="udot" aria-label="Unread"></span></div>
+    <button class="btn ink" type="button">${ic('edit')}Send a quote</button>
+  </div>
+  <div class="stack mt8">
+    ${prow('edit','Aanya asked for quote changes','Silver jubilee dinner','chev','warn')}
+    ${prow('cash',`Confirm ${inr(30000)} by UPI`,'From Aanya R.','chev','warn')}
+  </div>
+  ${sh('Dashboard', seeAll('Earnings'))}
+  <div class="tiles">
+    <div class="card tile"><small>Next event</small><b>Sat 12 Dec</b>${icc('calendar')}</div>
+    <div class="card tile"><small>Today's status</small><b>All on track</b>${icc('check','ok')}</div>
+  </div>
+  <div class="card chart">
+    <div class="ch-top"><small>Earned</small><button class="drop" type="button">Monthly${ic('down')}</button></div>
+    <div class="ch-body"><div class="big"><b>₹86k</b><small>in December so far</small></div>
+      <div class="bars" role="img" aria-label="Earnings by month, July to December. December is highest at 86 thousand rupees.">${[['J',46],['A',60],['S',52],['O',38],['N',70],['D',90,1]].map(([l,h,n])=>`<span class="bar ${n?'now':''}" style="height:${h}px">${l}</span>`).join('')}</div>
+    </div>
+  </div>
+  ${sh('Next event')}
+  <div class="ticket"><div class="tk-date"><b>12</b><span>DEC</span><small>Sat</small></div><div class="tk-main"><small>In 4 days${sep}Decor</small><h3>Silver jubilee dinner</h3><span>Sri Lakshmi Convention Hall, Indiranagar</span></div></div>
+  ${sh('Business setup')}
+  <div class="card"><div class="lc-top" style="display:flex;justify-content:space-between;align-items:center"><b style="font:600 16px/1.3 var(--font-display)">4 of 6 done</b>${tag('2 left','neutral')}</div>
+    <div class="segs" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></div>
+    <p class="hint" style="margin:8px 0 12px">Add portfolio photos and your GST certificate to go live.</p>
+    <button class="btn out sm" type="button">Continue setup</button></div>
+`});
+
+S.Leads = () => ({ tab:'Leads', body:`
+  <div class="titlebar"><h1>Leads</h1><button class="btn ink xs" type="button">${ic('calendar')}Availability</button></div>
+  <div class="search">${ic('search')}Search by event or area</div>
+  <div class="chips" role="group" aria-label="Filter leads">
+    <button class="chip on" type="button" data-chip>All <em>7</em></button><button class="chip" type="button" data-chip>New <em>2</em></button><button class="chip" type="button" data-chip>Quoted <em>3</em></button><button class="chip" type="button" data-chip>Booked <em>1</em></button><button class="chip" type="button" data-chip>Expired <em>1</em></button>
+  </div>
+  <div style="height:10px"></div>
+  ${group('New invitations', icc('sparkle','soft'), 2,
+    leadCard({title:'Engagement ceremony', sub:`Sun 20 Dec${sep}JP Nagar`, t:tag('31 min','warn','clock'), meta:`<strong>200 guests</strong>${sep}Budget ${inr(150000)} to ${inr(200000)}`}) +
+    leadCard({icon:'briefcase', title:'Product launch evening', sub:`Fri 8 Jan${sep}Whitefield`, t:tag('New'), meta:`<strong>120 guests</strong>${sep}Stage and lighting`}))}
+  ${group('Quoted', icc('doc','soft'), 3,
+    rowCard('cake','Silver jubilee dinner',`Version 2${sep}${inr(85000)}`, tag('Changes asked','warn')) +
+    rowCard('ring','Mehendi evening',`Version 1${sep}${inr(62000)}`, tag('Waiting','neutral')) +
+    rowCard('briefcase','Rotary Club annual dinner',`Version 1${sep}${inr(98000)}`, tag('Chosen','ok','check')))}
+  ${group('Expired', icc('clock','soft'), 1, rowCard('cake','First birthday',`Sun 14 Feb${sep}Whitefield`, tag('Expired','neutral')), true)}
+`});
+
+S.Lead = () => ({ variant:'profile', heroIcon:'ring', foot:`<div class="btnrow"><button class="btn out" type="button">Decline</button><button class="btn ink" type="button">${ic('edit')}Send a quote</button></div>`, body:`
+  <div class="ptitle"><h1>Engagement ceremony</h1>${tag('New invitation','lg','sparkle')}</div>
+  <div class="banner warn mt20">${ic('clock')}<span>Reply within 31 min, or Keystone offers this lead to another partner.</span></div>
+  <div class="stack mt12">
+    ${kv('Date','Sun 20 Dec, 6 pm','calendar')}
+    ${kv('Area','JP Nagar, Bengaluru','pin')}
+    ${kv('Guests','200','users')}
+    ${kv('Budget',`${inr(150000)} to ${inr(200000)}`,'rupee')}
+  </div>
+  ${sh('What they want')}
+  <div class="card"><p class="para">Floral stage in pastel tones, an entrance arch and 20 table centrepieces. They've shared a mood board.</p>
+    <div class="pchips"><span>Stage</span><span>Entrance arch</span><span>Centrepieces</span></div></div>
+  ${sh('Customer')}
+  <div class="banner info">${ic('lock')}<span>Name and phone number are shared once you send a quote.</span></div>
+`});
+
+S.Quote = () => ({ ...S.Lead(), overlay:`
+  <div class="scrim"></div>
+  <div class="modal" role="dialog" aria-labelledby="qt">
+    <div class="mh"><div><h2 id="qt">New quote</h2><p class="sub">Engagement ceremony, Sun 20 Dec</p></div><button class="x" type="button" aria-label="Close">${ic('x')}</button></div>
+    <div class="segs" aria-label="Step 1 of 3"><i class="on"></i><i></i><i></i></div>
+    <p class="hint" style="margin:6px 2px 0">Step 1 of 3: package and price</p>
+    <div class="field-l">Start from a package</div>
+    <div class="fieldbox">${icc('decor')}<span class="grow">Premium engagement decor</span>${ic('down','tr')}</div>
+    <div class="field-l">Your price</div>
+    <div class="fieldbox plain"><span class="grow" style="font-variant-numeric:tabular-nums">${inr(165000)}</span></div>
+    <p class="hint">Includes GST. The customer compares up to 3 quotes.</p>
+    <div class="btnrow mt20"><button class="btn out" type="button">Cancel</button><button class="btn ink" type="button">Continue</button></div>
+  </div>`});
+
+S.Bookings = () => ({ tab:'Bookings', body:`
+  <div class="titlebar"><h1>Bookings</h1><button class="btn ink xs" type="button">${ic('plus')}Block a slot</button></div>
+  ${seg(['Upcoming','Past'],0)}
+  <div style="height:8px"></div>
+  ${group('Needs your answer', icc('alert','warn'), 1, `
+    <div class="card lc"><div class="lc-top">${icc('venue')}<div class="t"><b>Evening slot request</b><small>Sat 12 Dec${sep}Main hall${sep}Aanya R.</small></div>${tag('By 6 pm','warn','clock')}</div>
+      <div class="meta">Advance <strong>${inr(25000)}</strong> paid online when you accept</div>
+      <div class="btnrow mt12"><button class="btn out sm" type="button">Decline</button><button class="btn ink sm" type="button">${ic('check')}Accept</button></div></div>`)}
+  ${group('Upcoming', icc('calendar','soft'), 2,
+    leadCard({icon:'cake', title:'Silver jubilee dinner', sub:`Sat 12 Dec${sep}Indiranagar`, t:tag('Confirmed','ok','check'), meta:`Balance <strong>${inr(30000)}</strong>${sep}customer says paid by UPI`, action:'Confirm payment', actIcon:'cash'}) +
+    leadCard({icon:'briefcase', title:'Rotary Club annual dinner', sub:`Sat 19 Dec${sep}Koramangala`, t:tag('Confirmed','ok','check'), meta:`Balance <strong>${inr(38000)}</strong> due Sat 12 Dec`, action:'Open booking', actIcon:'eye'}))}
+`});
+
+S.ConfirmCash = () => ({ ...S.Bookings(), overlay:`
+  <div class="scrim"></div>
+  <div class="modal" role="dialog" aria-labelledby="cc">
+    <div class="mh"><div><h2 id="cc">Did you get ${inr(30000)}?</h2><p class="sub">Aanya R. says she paid you directly for Silver jubilee dinner.</p></div><button class="x" type="button" aria-label="Close">${ic('x')}</button></div>
+    <div class="kvlist mt12">
+      <div class="kv2"><span>Customer</span><b>${av('AR','gold',1)}Aanya Rao</b></div>
+      <div class="kv2"><span>Paid by</span><b>${icc('upi')}UPI</b></div>
+      <div class="kv2"><span>Date</span><b>${icc('calendar')}Tue 1 Dec, 4:12 pm</b></div>
+    </div>
+    <div class="banner info mt12">${ic('info')}<span>This marks the balance as settled. Keystone stops reminding the customer.</span></div>
+    <div class="btnrow mt20"><button class="btn out" type="button">Not received</button><button class="btn ink" type="button">${ic('check')}Yes, I got it</button></div>
+  </div>`});
+
+S.Messages = () => ({ tab:'Messages', body:`
+  <div class="titlebar"><h1>Messages</h1></div>
+  <div class="search">${ic('search')}Search conversations</div>
+  <div class="mt12">${seg(['All','Unread 2'],0)}</div>
+  ${group('Customers', icc('users','soft'), 3, `
+    <div class="card msg unread">${av('AR','gold')}<div class="t"><div class="r1"><b>Aanya Rao<span class="online">Online</span></b><time>10:24</time></div><div class="r2"><p>Can the entrance arch match the stage flowers?</p><span class="cnt">1</span></div></div></div>
+    <div class="card msg">${av('RC','warm')}<div class="t"><div class="r1"><b>Rotary Club, Koramangala</b><time>Mon</time></div><div class="r2"><p>You: Shared the lighting plan. Have a look.</p></div></div></div>
+    <div class="card msg">${av('SM','rose')}<div class="t"><div class="r1"><b>Sneha M.</b><time>Fri</time></div><div class="r2"><p>Thank you, the mehendi setup was lovely!</p></div></div></div>`)}
+  ${group('Keystone team', `<span class="av brand sm">${logo('')}</span>`, 1, `
+    <div class="card msg unread"><span class="av brand">${logo('')}</span><div class="t"><div class="r1"><b>Partner support</b><time>9:02</time></div><div class="r2"><p>Your GST certificate is approved.</p><span class="cnt">1</span></div></div></div>`)}
+`});
+
+S.Business = () => ({ tab:'Business', body:`
+  <div class="titlebar"><h1>Business</h1></div>
+  <div class="card biz">${av('BS','gold')}<div style="flex:1;min-width:0"><b>The Bloom Studio</b><small>Decor${sep}Domlur, Bengaluru</small><div class="tags">${tag('Verified','ok','shield')}${tag('4.8 ★','neutral')}</div></div></div>
+  <div class="lbl" style="margin-top:22px">Appearance</div>
+  ${seg(['System','Light','Dark'],0)}
+  <div class="lbl">Text size</div>
+  ${seg(['Standard','Large','Largest'],1)}
+  <div class="lbl">Your business</div>
+  <div class="stack">${prow('eye','Public profile','','ext')}${prow('list','Packages and prices','3 packages')}${prow('star','Reviews','',`<span class="val">4.8</span>${ic('chev','tr')}`)}${prow('calendar','Availability')}</div>
+  <div class="lbl">Money</div>
+  <div class="stack">${prow('wallet','Earnings')}${prow('bank','Payment account','HDFC Bank ending 4417, verified')}</div>
+  <div class="lbl">Support</div>
+  <div class="stack">${prow('lifebuoy','Partner support','','ext')}${prow('help','Help and guides','','ext')}</div>
+  <button class="btn danger mt20" type="button">${ic('logout')}Sign out</button>
+`});
+
+S.Availability = () => ({ noTab:true, foot:`<button class="btn ink" type="button">Save changes</button>`, body:`
+  <div class="backbar"><button class="bk" type="button" aria-label="Back">${ic('back')}</button><h1>Availability</h1></div>
+  <div class="lbl">Working hours, Monday to Friday</div>
+  <div class="trow"><span class="tbox">9:00 AM</span><span class="dash">–</span><span class="tbox">8:00 PM</span><button class="cbtn" type="button" aria-label="Remove these hours">${ic('trash')}</button></div>
+  <div class="lbl">Weekends</div>
+  <div class="trow"><span class="tbox">7:00 AM</span><span class="dash">–</span><span class="tbox">11:00 PM</span><button class="cbtn" type="button" aria-label="Remove these hours">${ic('trash')}</button></div>
+  <div class="trow mt8"><span class="tbox ph">From time</span><span class="dash">–</span><span class="tbox ph">To time</span><button class="cbtn" type="button" aria-label="Remove these hours">${ic('trash')}</button></div>
+  <p class="hint" style="margin:10px 4px 12px">Keystone only sends you leads for events inside these hours.</p>
+  <button class="btn out xs" type="button">${ic('plus')}Add hours</button>
+  ${sh('Busy days')}
+  <div class="stack">
+    ${rowCard('cake','Sat 12 Dec','Booked through Keystone', tag('Booked','ok','check'))}
+    ${rowCard('lock','Thu 24 Dec','Blocked by you, family function', `<button class="cbtn" type="button" aria-label="Unblock Thu 24 Dec">${ic('trash')}</button>`)}
+  </div>
+  <button class="btn out xs mt12" type="button">${ic('plus')}Block a day</button>
+`});
+
+S.Notifications = () => ({ noTab:true, body:`
+  <div class="backbar"><button class="bk" type="button" aria-label="Back">${ic('back')}</button><h1>Notifications</h1><button class="more" type="button">Mark all read</button></div>
+  ${seg(['New 3','Archive'],0)}
+  <div class="lbl" style="margin-top:18px">Today</div>
+  <div class="stack">
+    <div class="card alert"><div class="al-top">${icc('alert','bad')}<div class="t"><b>Lead expires in 30 min</b><small>Engagement ceremony. Reply now to keep it.</small><span class="when muted">${ic('clock')}10:12 am${sep}Leads</span></div><span class="udot" aria-label="Unread"></span></div>
+      <div class="btnrow"><button class="btn out sm" type="button">Later</button><button class="btn ink sm" type="button">Open lead</button></div></div>
+    <div class="card alert"><div class="al-top">${icc('edit','warn')}<div class="t"><b>Aanya asked for quote changes</b><small>Silver jubilee dinner. Your version 2 is still open.</small><span class="when muted">${ic('clock')}9:40 am${sep}Quotes</span></div><span class="udot" aria-label="Unread"></span></div></div>
+    <div class="card alert"><div class="al-top">${icc('check','ok')}<div class="t"><b>${inr(12000)} released to your bank</b><small>Silver jubilee dinner advance, HDFC ending 4417.</small><span class="when muted">${ic('clock')}8:05 am${sep}Earnings</span></div><span class="udot" aria-label="Unread"></span></div></div>
+  </div>
+  <div class="lbl" style="margin-top:20px">Earlier</div>
+  <div class="card alert"><div class="al-top">${icc('shield')}<div class="t"><b>Your documents were approved</b><small>Customers can now find and book you.</small><span class="when muted">${ic('clock')}Thu 26 Nov</span></div></div></div>
+`});
+
+S.Empty = () => ({ tab:'Leads', body:`
+  <div class="titlebar"><h1>Leads</h1></div>
+  <div class="state"><div class="orb">${ic('sparkle')}</div><h2>Leads will show up here</h2><p>Keystone invites you when a customer near Domlur needs decor on a day you're free. Keep your calendar up to date to get more.</p><button class="btn ink" type="button">${ic('calendar')}Update availability</button></div>
+`});
+
+S.Loading = () => ({ tab:'Today', body:`
+  <div aria-busy="true" aria-label="Loading your day">
+  <div class="sk" style="height:30px;width:72%;margin:2px 0 10px"></div><div class="sk" style="height:16px;width:46%;margin-bottom:20px"></div>
+  <div class="card"><div style="display:flex;gap:12px"><div class="sk" style="width:32px;height:32px;border-radius:99px"></div><div style="flex:1"><div class="sk" style="height:16px;width:80%"></div><div class="sk" style="height:13px;width:60%;margin-top:8px"></div></div></div><div class="sk" style="height:52px;border-radius:99px;margin-top:16px"></div></div>
+  <div class="sk" style="height:22px;width:40%;margin:26px 0 12px"></div>
+  <div class="tiles"><div class="card"><div class="sk" style="height:13px;width:60%"></div><div class="sk" style="height:18px;width:80%;margin-top:10px"></div></div><div class="card"><div class="sk" style="height:13px;width:60%"></div><div class="sk" style="height:18px;width:80%;margin-top:10px"></div></div></div>
+  <div class="card chart"><div class="sk" style="height:13px;width:30%"></div><div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:14px"><div class="sk" style="height:30px;width:90px"></div><div style="display:flex;gap:5px;align-items:flex-end">${[46,60,52,38,70,90].map(h=>`<div class="sk" style="width:27px;height:${h}px;border-radius:7px"></div>`).join('')}</div></div></div>
+  <div class="sk" style="height:22px;width:36%;margin:26px 0 12px"></div>
+  <div class="sk" style="height:104px;border-radius:24px"></div>
+  </div>
+`});
+
+S.Error = () => ({ tab:'Bookings', offline:true, body:`
+  <div class="titlebar"><h1>Bookings</h1></div>
+  <div class="state"><div class="orb">${ic('wifioff')}</div><h2>You're offline</h2><p>Check your mobile data or Wi-Fi. This page loads again by itself when you're back online.</p><button class="btn ink" type="button">Try again</button></div>
+`});
+
+/* ---------- frame ---------- */
+function phone(key, theme){
+  const s = S[key]();
+  const cls = ['scr', theme, s.offline?'offline-frame':'', s.variant==='profile'?'pband':'', (s.noTab||s.variant==='profile')?'no-tab':'', s.foot?'has-foot':''].join(' ');
+  const band = s.variant==='profile' ? profileBand(s.heroIcon) : brandBand();
+  const tabs = (s.noTab||s.variant==='profile') ? '' : tabbar(s.tab);
+  const strip = s.offline ? `<div class="ostrip" role="alert">${ic('wifioff')}<span>You're offline. Showing what's saved on this phone.</span><button type="button">Retry</button></div>` : '';
+  return `<div class="device"><div class="${cls}"><div class="island"></div>${band}${strip}<div class="sheet">${s.body}</div>${s.foot?`<div class="foot">${s.foot}</div>`:''}${tabs}${s.overlay||''}<div class="homebar"></div></div></div>`;
+}
+
+const JOURNEYS = [
+  { key:'Today', title:'Today', note:'Brand band, greeting, then the reference\'s alert card for the one thing that can\'t wait. Two quieter "needs you" rows, a dashboard of tiles and a soft chart, then the event ticket as the hero.',
+    notes:['Band: <code>band1→band2</code> at 165°, logo symbol 36, bell in <code>bandBtn</code> with <code>badge</code>','Sheet <code>radius 28</code> overlaps the band by 4','Alert card: <code>icc.warn</code>, <code>udot</code> in <code>link</code>, one <code>pill</code> action','Chart bars <code>bar</code>, current month <code>barNow</code>; letters are text, so 4.5:1','Ticket stays the only gradient surface in the content'] },
+  { key:'Leads', title:'Leads', note:'Title with a single ink pill action, as in "Sensors / + Add sensor". Filter chips wrap. Leads are grouped by what you have to do, and each group collapses.',
+    notes:['Group header: <code>icc.soft</code> + label + count + 32 px <code>cb</code> collapse button (tap a header to try it)','Lead card: outline pill for the action plus a 44 px more button, like the reference\'s Edit / ⋯','Selected chip = <code>pill</code> fill','Expiry is shown as text ("31 min") and a clock icon, never colour alone'] },
+  { key:'Lead', title:'Lead detail', note:'The reference\'s person profile: the band carries round back and more buttons, and a large icon overlaps the sheet. Details are separate pill rows and the actions are pinned to the bottom.',
+    notes:['Hero icon 104 on <code>goldbg</code> with a 5 px <code>sheet</code> ring','<code>kv</code> rows: label in <code>secondary</code>, value in <code>ink</code>, trailing icon <code>tertiary</code>','Footer: outline Decline + ink Send a quote, both 52 tall','Privacy note uses the info banner (<code>tint</code>)'] },
+  { key:'Quote', title:'New quote (floating modal)', note:'The reference\'s "Add new sensor" card: inset 8 px from the edges, a close button, step bars, a field, and Cancel / Continue. It covers the lead without leaving the screen.',
+    notes:['<code>modal</code> radius 32, <code>elevFloat</code>, over <code>scrim</code>','Step bars use <code>track</code> / <code>link</code>, and the step is also written out in words','Select field is a pill with a leading <code>icc</code>, like "Sensor Type: Vision"','Sending the quote is confirmed on step 3, not here'] },
+  { key:'Bookings', title:'Bookings', note:'A segmented Upcoming / Past control, then a "Needs your answer" group whose request card shows Decline and Accept side by side, the way the reference pairs Dismiss and Emergency.',
+    notes:['Segmented: <code>track</code>, <code>thumb</code>, inactive label <code>segText</code> (tap to try)','Accept opens a confirmation (rule: every state change is confirmed)','Tags are solid: <code>tagOk</code>, <code>tagWarn</code>'] },
+  { key:'ConfirmCash', title:'Confirm a direct payment (confirmation step)', note:'The pattern from "Potential fall detected": a plain question, who / how / when as labelled rows with icons, a short note on what confirming does, then two clear answers.',
+    notes:['Rows: label 96 wide in <code>secondary</code>, value with <code>icc</code> or avatar','Both answers are full pills, so neither looks like the default','Confirming gives the light haptic; no red, because nothing here is destructive'] },
+  { key:'Messages', title:'Messages', note:'The same card rhythm as the reference\'s Trusted Circle: an avatar, name, preview and count. Customers and the Keystone team are separate groups.',
+    notes:['Unread: preview turns <code>ink</code> 500 and a <code>badge</code> count appears','Live status is the word "Online" plus a dot','Keystone team avatar = band gradient + symbol'] },
+  { key:'Business', title:'Business (settings)', note:'The reference\'s Settings: Appearance and Text size as segmented controls first, then each setting as its own pill row. A chevron means it opens in the app; ↗ means it opens outside.',
+    notes:['<code>prow</code> radius 20, min height 56','Text size options map to RN font scale 1.0 / 1.15 / 1.3','Sign out = danger outline pill, and it asks first'] },
+  { key:'Availability', title:'Availability', note:'The reference\'s "Expected activity": time ranges as pairs of boxes with a delete button, an empty pair ready to fill, a helper line, and an outline "+ Add" pill.',
+    notes:['<code>tbox</code> radius 18, outline <code>fieldEdge</code> (3:1); placeholder in <code>tertiary</code> on <code>surface</code>','Pushed screen: no tab bar, sticky Save in <code>foot</code>','Removing a booked day isn\'t possible; only days you blocked show a delete button'] },
+  { key:'Notifications', title:'Notifications', note:'New / Archive as in the reference. Each notification is an alert card; only the urgent one carries buttons.',
+    notes:['Icon colour follows meaning: <code>bad</code> urgent, <code>warn</code> needs you, <code>ok</code> money in','Time and source line in <code>secondary</code>','"Mark all read" uses the small <code>more</code> pill'] },
+  { key:'Empty', title:'Empty state', note:'An icon orb in place of an illustration (no new artwork), the v2 copy, and one action.', notes:['Orb: radial <code>surface → tint</code> with a hairline','One <code>pill</code> action'] },
+  { key:'Loading', title:'Loading (skeleton)', note:'Shaped like Today. It appears only if loading takes longer than 200 ms and stays for at least 500 ms. The shimmer stops when Reduce Motion is on.', notes:['<code>skel</code> / <code>skelHi</code>','Content fades in over 220 ms'] },
+  { key:'Error', title:'Offline (the same on every page)', note:'Every page that can\'t load for lack of internet shows exactly this: the same icon, title, sentence and Try again. A strip at the top of every page says "You\'re offline" while the connection is down, and the page reloads by itself when it comes back. Other failures (not found, no access) keep their own reason.', notes:['Strip: <code>ink</code> fill, text in <code>sheet</code>; it pushes the page down and never covers the header','Title "You\'re offline", body "Check your mobile data or Wi-Fi. This page loads again by itself when you\'re back online."','Pages that already show saved content keep it; only the strip appears'] },
+];
+
+document.getElementById('journeys').innerHTML = JOURNEYS.map((j,i)=>`
+  <section class="journey" aria-labelledby="j${i}">
+    <div class="journey-head"><span class="num">${i+1}</span><div><h2 id="j${i}">${j.title}</h2><p>${j.note}</p></div></div>
+    <div class="pair">
+      <div class="frame-wrap"><span class="frame-label">Light</span>${phone(j.key,'lt')}</div>
+      <div class="frame-wrap"><span class="frame-label">Dark</span>${phone(j.key,'dk')}</div>
+      <aside class="notes"><h4>Tokens and specs</h4><ul>${j.notes.map(n=>`<li>${n}</li>`).join('')}</ul></aside>
+    </div>
+  </section>`).join('');
+
+/* ---------- interactions (segmented, chips, collapse) ---------- */
+document.addEventListener('click', e=>{
+  const segBtn = e.target.closest('[data-seg] button');
+  if(segBtn){
+    const seg = segBtn.parentElement, btns=[...seg.querySelectorAll('button')], i=btns.indexOf(segBtn);
+    btns.forEach((b,k)=>{b.classList.toggle('on',k===i);b.setAttribute('aria-checked',k===i)});
+    seg.querySelector('.thumb').style.transform=`translateX(${i*100}%)`;
+    return;
+  }
+  const chip = e.target.closest('[data-chip]');
+  if(chip){ chip.parentElement.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',c===chip)); return; }
+  const gh = e.target.closest('[data-collapse]');
+  if(gh){ const g=gh.parentElement; g.classList.toggle('collapsed'); gh.setAttribute('aria-expanded',!g.classList.contains('collapsed')); }
+});
+
+/* ---------- live contrast table ---------- */
+(function(){
+  const probe = cls => { const d=document.createElement('div'); d.className=cls; d.style.display='none'; document.body.appendChild(d); const cs=getComputedStyle(d); const get=v=>cs.getPropertyValue('--'+v).trim(); return {get, done:()=>d.remove()}; };
+  const hex = h => { h=h.replace('#',''); if(h.length===3) h=h.split('').map(c=>c+c).join(''); return [0,2,4].map(i=>parseInt(h.slice(i,i+2),16)); };
+  const lum = rgb => { const [r,g,b]=rgb.map(v=>{v/=255;return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4)}); return .2126*r+.7152*g+.0722*b; };
+  const ratio = (a,b) => { const [x,y]=[lum(hex(a)),lum(hex(b))].sort((m,n)=>n-m); return (x+.05)/(y+.05); };
+  const PAIRS = [
+    ['onPill','pill','Primary pill label',4.5],
+    ['ink','sheet','Titles on the sheet',4.5],
+    ['secondary','sheet','Section labels on the sheet',4.5],
+    ['secondary','surface','Card sub-text',4.5],
+    ['tertiary','surface','Placeholders, chevrons, inactive tabs',4.5],
+    ['segText','track','Segmented, unselected label',4.5],
+    ['ink','thumb','Segmented, selected label',4.5],
+    ['onTag','tagOk','Tag: ok',4.5],
+    ['onTag','tagWarn','Tag: warn',4.5],
+    ['onTag','tagBad','Tag: bad',4.5],
+    ['onTag','tagBrand','Tag: brand / icon circle',4.5],
+    ['onTagNeutral','tagNeutral','Tag: neutral',4.5],
+    ['barText','bar','Month letter in a chart bar',4.5],
+    ['barNowText','barNow','Month letter, current bar',4.5],
+    ['onBand','band1','Wordmark on the band (top)',4.5],
+    ['onBand','band2','Wordmark on the band (bottom)',4.5],
+    ['fieldEdge','surface','Edge of text fields, time boxes, search (new)',3],
+    ['warn','warnbg','Warning banner text',4.5],
+    ['link','surface','Links, active icons',4.5],
+  ];
+  const L=probe('lt'), D=probe('dk');
+  const cell = (fg,bg,r,need) => `<td><span class="sw"><i style="background:${bg};color:${fg}">Aa</i><code>${fg} / ${bg}</code></span></td><td><span class="ratio ${r>=need?'pass':'fail'}">${r.toFixed(2)}:1</span></td>`;
+  document.querySelector('#tokTable tbody').innerHTML = PAIRS.map(([f,b,use,need])=>{
+    const lf=L.get(f),lb=L.get(b),df=D.get(f),db=D.get(b);
+    return `<tr><td><code>${f}</code> on <code>${b}</code></td><td>${use}</td>${cell(lf,lb,ratio(lf,lb),need)}${cell(df,db,ratio(df,db),need)}<td>${need}:1</td></tr>`;
+  }).join('');
+  L.done(); D.done();
+})();
+</script>
+</body>
+</html>

@@ -13,6 +13,7 @@ import { friendlyError } from '@/services/api';
 import { bubbleTime, chatRows, chatTitle, deliveryMark, hueIndex, otherNames, type ChatRow } from '@/services/chat-view.mjs';
 import { chatCache, mergeMessages } from '@/services/chat-cache';
 import { partnerMessaging, type PartnerConversationDetails, type PartnerMessage } from '@/services/partner-messaging';
+import { blockFromError, blockedNotice, chatActionError } from '@/services/chat-actions.mjs';
 import { isUUID, safeMessageBody } from '@/services/provider-readiness.mjs';
 import { conversationKind } from '@/services/tab-view.mjs';
 import { ChatWallpaper, chatWallpaperColors } from '@/ui/ChatWallpaper';
@@ -48,6 +49,9 @@ export default function ConversationDetails(){
   const sendLock=useRef(false),draftKey=useRef<{body:string;id:string}|null>(null);
   const accountRef=useRef(user?.id);
   accountRef.current=user?.id;
+  // The messages on screen, for a load to tell what it found already there from what came in while it ran.
+  const itemsRef=useRef(items);
+  itemsRef.current=items;
   // Another chat or account in this same screen starts from that chat's cache (the first render already did).
   const shownFor=useRef(`${id}|${user?.id}`);
   useEffect(()=>{
@@ -69,14 +73,24 @@ export default function ConversationDetails(){
     const ctrl=new AbortController(),owner=user?.id;
     setError('');setLoading(true);
     if(!owner||!isUUID(id)){setLoading(false);setError('Invalid conversation or account reference.');return()=>ctrl.abort()}
+    // What was on screen when this load set off: anything else came in while it ran (sent, held for checking, or delivered live).
+    const known=new Set(itemsRef.current.map(m=>m.id));
     void Promise.all([partnerMessaging.get(id,ctrl.signal),partnerMessaging.messages(id,undefined,ctrl.signal)])
       .then(([details,page])=>{
         if(ctrl.signal.aborted||accountRef.current!==owner)return;
         setConversation(details);
         lastSeq.current=Math.max(lastSeq.current,...page.messages.map(m=>Number(m.seq)||0));
-        setItems(old=>mergeMessages(old,page.messages));
+        // A last page means nothing older is visible (after the partner deleted the chat, only what came later is): cached messages that
+        // are not on it go, and only the page and what came in while this load ran stay.
+        const inPage=new Set(page.messages.map(m=>m.id));
+        const keep=(m:PartnerMessage)=>inPage.has(m.id)||!known.has(m.id);
+        // Deleted here or on another device: whatever the phone kept from before then goes, however many messages came after it.
+        const cleared=Date.parse(details.clearedAt??'')||0;
+        const visible=(m:PartnerMessage)=>!cleared||inPage.has(m.id)||Date.parse(m.createdAt)>cleared;
+        const dropped=itemsRef.current.some(m=>!visible(m));
+        setItems(old=>mergeMessages(old.filter(m=>visible(m)&&(page.nextCursor!==null||keep(m))),page.messages));
         // Keep a deeper cursor already reached (earlier messages loaded before); otherwise start from this page's.
-        setNextCursor(current=>current&&items.length>page.messages.length?current:page.nextCursor);
+        setNextCursor(current=>!dropped&&current&&page.nextCursor&&itemsRef.current.length>page.messages.length?current:page.nextCursor);
         if(details.access==='participant'&&page.messages.length)void partnerMessaging.markRead(id).catch(()=>undefined);
       })
       .catch(cause=>{if(!ctrl.signal.aborted&&accountRef.current===owner)setError(friendlyError(cause))})
@@ -88,6 +102,10 @@ export default function ConversationDetails(){
     if(!user?.id||!isUUID(id)||!conversation?.access)return;
     const owner=user.id;
     const reconcile=()=>{
+      // A block lifted (or set) on the other side sends no event, so the details are read again too, for the blocked bar only.
+      void partnerMessaging.get(id).then(details=>{
+        if(accountRef.current===owner)setConversation(current=>current&&(current.blocked??null)!==(details.blocked??null)?{...current,blocked:details.blocked??null}:current);
+      }).catch(()=>undefined);
       void partnerMessaging.messages(id).then(page=>{
         if(accountRef.current!==owner)return;
         lastSeq.current=Math.max(lastSeq.current,...page.messages.map(row=>Number(row.seq)||0));
@@ -174,8 +192,11 @@ export default function ConversationDetails(){
     }catch(cause){
       // Not sent: the text comes back (unless something new is being typed), and Send again reuses the same message id, so a
       // message that did reach Keystone is never posted twice.
-      setSendError(friendlyError(cause));
       setDraft(current=>current||body);
+      // Refused because the chat is blocked: the reason replaces the message box.
+      const block=blockFromError(cause);
+      if(block){setConversation(current=>current?{...current,blocked:block}:current);return}
+      setSendError(friendlyError(cause));
     }
     finally{sendLock.current=false;setSending(false)}
   };
@@ -187,6 +208,7 @@ export default function ConversationDetails(){
   useFocusEffect(useCallback(()=>{setKeyboardBackdrop(ground);return()=>setKeyboardBackdrop(null)},[ground]));
   const listRef=useRef<FlatList<ChatRow<PartnerMessage>>>(null);
   const [awayFromBottom,setAwayFromBottom]=useState(false);
+  const [unblocking,setUnblocking]=useState(false);
   const onScroll=(e:NativeSyntheticEvent<NativeScrollEvent>)=>{const away=e.nativeEvent.contentOffset.y>320;if(away!==awayFromBottom)setAwayFromBottom(away)};
 
   // A full placeholder only when nothing is known about this chat yet (opened from a link, not from the list).
@@ -204,6 +226,16 @@ export default function ConversationDetails(){
   const avatarIcon:IconName|null=known?.type==='EVENT_COORDINATION'||known?.type==='SHARED_EVENT'?'users':known?.type==='CUSTOMER_SUPPORT'||known?.type==='CUSTOMER_ADMIN'?'lifebuoy':null;
   // Until the chat's details arrive the box is shown (so nothing jumps), but sending waits for them.
   const canWrite=conversation?conversation.access==='participant':true;
+  // A booking chat blocked either way round shows why, and what to do, in place of the message box.
+  const blockNote=blockedNotice(conversation?.blocked,title);
+  const resolveBlock=async()=>{
+    if(!blockNote||!id)return;
+    if(blockNote.action==='booking'){if(conversation?.bookingId)router.push(`/bookings/${encodeURIComponent(conversation.bookingId)}` as never);return}
+    setUnblocking(true);setSendError('');
+    try{const result=await partnerMessaging.act(id,'unblock');setConversation(current=>current?{...current,blocked:result.blocked??null}:current)}
+    catch(cause){setSendError(chatActionError(cause))}
+    finally{setUnblocking(false)}
+  };
   const empty=!draft.trim()||!conversation;
 
   const renderRow=({item}:{item:ChatRow<PartnerMessage>})=>{
@@ -292,7 +324,18 @@ export default function ConversationDetails(){
           style={[styles.jump,{backgroundColor:t.surface}]}><Icon name="down" size={22} color={t.secondary} strokeWidth={2.2}/></Pressable>:null}
       </View>
 
-      {canWrite?<View style={[styles.composer,{paddingBottom:bottom}]}>
+      {canWrite&&blockNote?<View accessibilityLiveRegion="polite" style={[styles.blocked,{backgroundColor:t.surface,borderTopColor:t.separator,paddingBottom:12+(keyboardOpen?0:insets.bottom)}]}>
+        {sendError?<Text accessibilityRole="alert" style={[styles.hint,{color:t.danger,backgroundColor:t.dangerBg}]}>{sendError}</Text>:null}
+        <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
+          <Icon name="block" size={18} color={t.secondary} strokeWidth={2}/>
+          <Text style={[type.bodyStrong,{flex:1,color:t.ink}]}>{blockNote.title}</Text>
+        </View>
+        <Text style={[type.sub,{color:t.secondary}]}>{blockNote.body}</Text>
+        {blockNote.action==='unblock'||conversation?.bookingId?<Pressable accessibilityRole="button" accessibilityState={{busy:unblocking}} disabled={unblocking} onPress={()=>void resolveBlock()}
+          style={({pressed})=>[styles.blockedAction,{backgroundColor:pressed?t.press:t.tint}]}>
+          <Text style={[type.bodyStrong,{color:t.link}]}>{unblocking?'Unblocking…':blockNote.actionLabel}</Text>
+        </Pressable>:null}
+      </View>:canWrite?<View style={[styles.composer,{paddingBottom:bottom}]}>
         {sendError?<Text accessibilityRole="alert" style={[styles.hint,{color:t.danger,backgroundColor:t.dangerBg}]}>{sendError}</Text>
           :notice?<Text accessibilityLiveRegion="polite" style={[styles.hint,{color:noteInk,backgroundColor:noteBg}]}>{notice}</Text>:null}
         <View style={styles.inputRow}>
@@ -356,4 +399,6 @@ const styles=StyleSheet.create({
   input:{fontSize:16,lineHeight:21,maxHeight:126,paddingTop:Platform.OS==='ios'?13:10,paddingBottom:Platform.OS==='ios'?13:10,includeFontPadding:false,textAlignVertical:'center'},
   send:{width:48,height:48,borderRadius:24,alignItems:'center',justifyContent:'center'},
   readOnly:{flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:16,paddingTop:12,borderTopWidth:StyleSheet.hairlineWidth},
+  blocked:{gap:8,paddingHorizontal:16,paddingTop:12,borderTopWidth:StyleSheet.hairlineWidth},
+  blockedAction:{alignSelf:'flex-start',minHeight:44,justifyContent:'center',paddingHorizontal:14,borderRadius:22},
 });

@@ -8,19 +8,18 @@ import { inquiries, quotations } from '@/services/client';
 import type { PickedProviderFile } from '@/services/provider-media';
 import { quoteDocuments, type QuoteDocument, type QuoteUploadStep } from '@/services/quote-documents';
 import {
-  DEFAULT_VALIDITY_DAYS, MAX_ITEMS, VALIDITY_PRESETS, cleanAmount, dayLabel, estimate, fileSize, isPdfQuote, presetFor, quotePayload, quoteProblem,
-  validUntilIn, type QuoteMode,
+  BALANCE_DAYS_BEFORE_EVENT, DEFAULT_PAYMENT_PLAN, DEFAULT_VALIDITY_DAYS, MAX_ITEMS, PAYMENT_PLANS, VALIDITY_PRESETS, cleanAmount, dayLabel, estimate, fileSize,
+  isPdfQuote, planFromPolicy, planSummary, presetFor, quotePayload, quoteProblem, quoteTotalPaise, validUntilIn, type PaymentPlan, type QuoteMode,
 } from '@/services/quote-form.mjs';
 import { leadTitle } from '@/services/tab-view.mjs';
 import type { Inquiry, Quotation } from '@/services/types';
-import { Banner, Button, Cell, Chip, ChipRow, Field, Group, Icon, LoadError, Screen, SectionHeading, Segmented, inr, type, useTokens } from '@/ui';
+import { Banner, Button, Cell, Chip, ChipRow, DateField, Field, Group, Icon, LoadError, Screen, SectionHeading, Segmented, inr, type, useTokens, type DateFieldHandle } from '@/ui';
 
 type Line = { key: number; title: string; quantity: number; unitPrice: string };
 type Step = 'saving' | QuoteUploadStep | 'sending';
 
 // Upload PDF comes first and is chosen by default: most partners already have their own quotation document.
 const MODES = [{ value: 'pdf', label: 'Upload PDF' }, { value: 'items', label: 'Enter details' }] as const;
-const PAYMENT_SHORTCUTS = ['50% advance, balance on the event day', '30% advance, balance on the event day', 'Full payment before the event'];
 const STEP_LABEL: Record<Step, string> = { saving: 'Saving…', uploading: 'Uploading PDF…', checking: 'Checking PDF…', attaching: 'Attaching PDF…', sending: 'Sending…' };
 let nextKey = 1;
 const blankLine = (): Line => ({ key: nextKey++, title: '', quantity: 1, unitPrice: '' });
@@ -47,6 +46,8 @@ export default function QuotationForm() {
   const [inclusions, setInclusions] = useState('');
   const [exclusions, setExclusions] = useState('');
   const [paymentTerms, setPaymentTerms] = useState('');
+  const [paymentPlan, setPaymentPlan] = useState<PaymentPlan>(DEFAULT_PAYMENT_PLAN);
+  const [customAdvance, setCustomAdvance] = useState('');
   const [cancellationTerms, setCancellationTerms] = useState('');
   const [showTerms, setShowTerms] = useState(false);
   const [pdf, setPdf] = useState<(PickedProviderFile & { size?: number | null }) | null>(null);
@@ -56,6 +57,10 @@ export default function QuotationForm() {
   const [reload, setReload] = useState(0);
   const [touched, setTouched] = useState(false);
   const submitting = useRef(false);
+  // "Pick a date" opens the calendar of the date field it shows, once that field is on screen.
+  const validityField = useRef<DateFieldHandle>(null);
+  const [pickValidity, setPickValidity] = useState(0);
+  useEffect(() => { if (pickValidity) validityField.current?.open(); }, [pickValidity]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -89,6 +94,8 @@ export default function QuotationForm() {
       setShowAdjust(Number(quote.taxAmount) > 0 || Number(quote.discountAmount) > 0);
       setInclusions(quote.inclusions || ''); setExclusions(quote.exclusions || '');
       setPaymentTerms(quote.paymentTerms || ''); setCancellationTerms(quote.cancellationTerms || '');
+      const plan = planFromPolicy(quote.paymentPolicy, Math.round(Number(quote.totalAmount) * 100));
+      setPaymentPlan(plan.paymentPlan); setCustomAdvance(plan.customAdvance);
       setShowTerms(!!(quote.exclusions || quote.paymentTerms || quote.cancellationTerms || (!fromPdf && quote.inclusions)));
     }).catch((e) => { if (!controller.signal.aborted) setError(friendlyError(e)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -113,7 +120,9 @@ export default function QuotationForm() {
   const update = (key: number, patch: Partial<Line>) => { setItems(current => current.map(item => item.key === key ? { ...item, ...patch } : item)); setTouched(true); if (error) setError(''); };
   const totals = useMemo(() => estimate(items, tax, discount), [items, tax, discount]);
   const hasPdf = !!pdf || attached.length > 0;
-  const form = { mode, items, total, validUntil, tax, discount, hasPdf, inclusions, exclusions, paymentTerms, cancellationTerms };
+  const form = { mode, items, total, validUntil, tax, discount, hasPdf, inclusions, exclusions, paymentTerms, cancellationTerms,
+    paymentPlan, customAdvance, eventDate: inquiry?.eventDate ?? null };
+  const plan = planSummary(form);
   const problem = quoteProblem(form);
 
   const pickPdf = async () => {
@@ -250,17 +259,41 @@ export default function QuotationForm() {
         </>
       )}
 
+      {/* The payment plan: what the customer pays to confirm the booking, and when the rest is due. Keystone sets up the payments from it. */}
+      <SectionHeading title="How the customer pays" />
+      <ChipRow>
+        {PAYMENT_PLANS.map(([value, label]) => (
+          <Chip key={value} label={label} selected={paymentPlan === value} onPress={busy ? undefined : () => { setPaymentPlan(value); setTouched(true); setError(''); }} />
+        ))}
+      </ChipRow>
+      {paymentPlan === 'custom' ? (
+        <View style={{ marginTop: 12 }}>
+          <Field testID="quote-advance" label="Advance when booking" prefix="₹" value={customAdvance} onChangeText={edit((v: string) => setCustomAdvance(cleanAmount(v)))}
+            keyboardType="decimal-pad" placeholder="0" editable={!busy} hint="What the customer pays in the app to confirm the booking." />
+        </View>
+      ) : null}
+      {plan ? (
+        <View testID="quote-payment-plan" style={[styles.totals, { backgroundColor: t.surface, borderColor: t.edge }]}>
+          <TotalRow label="When the customer books" value={inr(plan.advance) || '₹0'} />
+          {plan.balance > 0 ? <TotalRow label={plan.dueDay ? `By ${dayLabel(plan.dueDay)} (${BALANCE_DAYS_BEFORE_EVENT} days before the event)` : 'The rest, before the event'} value={inr(plan.balance)} /> : null}
+          <Text style={[type.sub, { color: t.tertiary, marginTop: 4 }]}>The customer pays the advance in the app to confirm the booking.</Text>
+        </View>
+      ) : quoteTotalPaise(form) > 0 ? null : (
+        <Text style={[type.sub, { color: t.secondary, marginTop: 8 }]}>Enter the total to see what the customer pays when booking.</Text>
+      )}
+
       <SectionHeading title="Valid until" trailing={dayLabel(validUntil) || undefined} />
       <ChipRow>
         {VALIDITY_PRESETS.map(days => (
           <Chip key={days} label={`${days} days`} selected={!customDate && preset === days} onPress={() => { setValidUntil(validUntilIn(days)); setCustomDate(false); setTouched(true); }} />
         ))}
-        <Chip label="Pick a date" selected={customDate || preset === null} onPress={() => setCustomDate(true)} />
+        <Chip label="Pick a date" selected={customDate || preset === null} onPress={() => { setCustomDate(true); setPickValidity(n => n + 1); }} />
       </ChipRow>
       {customDate || preset === null ? (
         <View style={{ marginTop: 10 }}>
-          <Field label="Date" hideLabel value={validUntil} onChangeText={edit((v: string) => setValidUntil(v.replace(/[^\d-]/g, '').slice(0, 10)))} placeholder="YYYY-MM-DD"
-            keyboardType="numbers-and-punctuation" editable={!busy} hint={dayLabel(validUntil) ? `Valid until ${dayLabel(validUntil)}` : 'Year, month and day, like 2027-01-31'} />
+          {/* Picked from a calendar. The quote must stay valid past today, so the earliest day is tomorrow (the same rule as quoteProblem). */}
+          <DateField ref={validityField} label="Valid until" hideLabel value={validUntil} min={validUntilIn(1)} disabled={busy}
+            onChange={edit((day: string) => { setValidUntil(day); setCustomDate(true); })} />
         </View>
       ) : null}
 
@@ -271,12 +304,7 @@ export default function QuotationForm() {
             <View style={{ gap: 12 }}>
               <Field label="What’s included" optional multiline lines={2} value={inclusions} onChangeText={edit(setInclusions)} editable={!busy} maxLength={2000} placeholder="Setup, transport, cleanup…" />
               <Field label="Not included" optional multiline lines={2} value={exclusions} onChangeText={edit(setExclusions)} editable={!busy} maxLength={2000} placeholder="Venue charges, extra hours…" />
-              <View>
-                <Field label="Payment terms" optional multiline lines={2} value={paymentTerms} onChangeText={edit(setPaymentTerms)} editable={!busy} maxLength={2000} placeholder="How and when the customer pays" />
-                <View style={{ marginTop: 8 }}>
-                  <ChipRow>{PAYMENT_SHORTCUTS.map(text => <Chip key={text} label={text} selected={paymentTerms === text} onPress={() => { setPaymentTerms(text); setTouched(true); }} />)}</ChipRow>
-                </View>
-              </View>
+              <Field label="Payment notes" optional multiline lines={2} value={paymentTerms} onChangeText={edit(setPaymentTerms)} editable={!busy} maxLength={2000} placeholder="Anything else about payment, for example: cash for extra hours on the day" />
               <Field label="Cancellation terms" optional multiline lines={2} value={cancellationTerms} onChangeText={edit(setCancellationTerms)} editable={!busy} maxLength={2000} placeholder="What happens if the customer cancels" />
             </View>
           </>

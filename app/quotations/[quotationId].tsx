@@ -8,7 +8,7 @@ import { friendlyError, normalizeApiError } from '@/services/api';
 import { inquiries, quotations, type QuoteChangeRequest } from '@/services/client';
 import { quoteDocuments, type QuoteDocument, type QuoteUploadStep } from '@/services/quote-documents';
 import { fileSize, isPdfQuote } from '@/services/quote-form.mjs';
-import { quoteStatus, quoteValidity } from '@/services/quote-view.mjs';
+import { quotePlanRows, quoteStatus, quoteValidity } from '@/services/quote-view.mjs';
 import { leadTitle } from '@/services/tab-view.mjs';
 import type { Inquiry, Quotation } from '@/services/types';
 import { Banner, Button, Cell, Group, Icon, LoadError, Screen, SectionHeading, Tag, inr, shortDate, type, useTokens } from '@/ui';
@@ -96,6 +96,7 @@ export default function QuotationDetail() {
 
   const [label, tone] = quoteStatus(data.status);
   const pdfQuote = isPdfQuote(data);
+  const plan = quotePlanRows(data.paymentPolicy);
   const open_ = !CLOSED.includes(data.status);
   const draft = data.status === 'DRAFT';
   const missingPdf = pdfQuote && !docs.length;
@@ -194,6 +195,20 @@ export default function QuotationDetail() {
                   <Text style={[type.sub, { color: t.secondary, marginTop: 2 }]}>{item.quantity} × {inr(item.unitPrice)}</Text>
                 </View>
                 <Text style={[type.bodyStrong, { color: t.ink }]}>{inr(item.total ?? Number(item.unitPrice) * item.quantity)}</Text>
+              </View>
+            ))}
+          </Group>
+        </>
+      ) : null}
+
+      {plan ? (
+        <>
+          <SectionHeading title="How the customer pays" />
+          <Group>
+            {plan.map(row => (
+              <View key={row.label} style={styles.item}>
+                <Text style={[type.body, { color: t.ink, flex: 1 }]}>{row.label}</Text>
+                <Text style={[type.bodyStrong, { color: t.ink }]}>{inr(row.amount)}</Text>
               </View>
             ))}
           </Group>

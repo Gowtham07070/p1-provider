@@ -7,6 +7,7 @@ export declare function taskStage(status: string | null | undefined): TaskStageK
 export declare const TASK_FILTERS: ReadonlyArray<readonly [value: 'ALL' | TaskStageKey, label: string]>;
 export declare function taskStatus(status: string | null | undefined): [label: string, tone: TagTone];
 export declare function taskDue(task: TaskLike | null | undefined, now?: Date): { text: string; tone: TagTone };
+export declare function taskDueAt(day: string | null | undefined): string | null;
 export declare function taskCounts(rows: readonly RowLike[] | null | undefined): Record<'ALL' | TaskStageKey, number>;
 export declare function taskSections<T extends RowLike>(rows: readonly T[] | null | undefined): { key: TaskStageKey; label: string; rows: T[] }[];
 export declare function taskMatches(row: RowLike | null | undefined, query: string): boolean;

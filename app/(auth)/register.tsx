@@ -81,7 +81,7 @@ export default function Register() {
       scrollRef={scrollRef}
       header={{ kind: 'back', backLabel: 'Back', onBack: goBack, title: 'Become a partner', sub: 'Create your account, then set up your business. Our team checks every partner before they go live.' }}
       footer={<>
-        <Button label="Create account" onPress={submit} />
+        <Button testID="register-submit" label="Create account" onPress={submit} />
         <Text style={{ fontSize: 12, lineHeight: 17, color: t.secondary, textAlign: 'center' }}>
           By continuing you agree to the {TERMS_URL ? <Text accessibilityRole="link" onPress={() => void Linking.openURL(TERMS_URL)} style={{ color: t.link, fontWeight: '600' }}>Partner terms</Text> : <Text style={{ color: t.link, fontWeight: '600' }}>Partner terms</Text>}.
         </Text>
@@ -95,12 +95,12 @@ export default function Register() {
             <Button label="Forgot password" size="sm" variant="ghost" block={false} onPress={() => switchTo(forgotPasswordHref(typedEmail))} />
           </View>
         ) : undefined} />
-        <Field ref={refs.fullName} label="Your name" value={form.fullName} onChangeText={set('fullName')} maxLength={120} autoComplete="name" textContentType="name" autoCapitalize="words" returnKeyType="next" onSubmitEditing={() => refs.businessName.current?.focus()} />
-        <Field ref={refs.businessName} label="Business name" value={form.businessName} onChangeText={set('businessName')} maxLength={120} autoCapitalize="words" returnKeyType="next" onSubmitEditing={() => refs.email.current?.focus()} />
-        <Field ref={refs.email} label="Business email" value={form.email} onChangeText={set('email')} keyboardType="email-address" autoCapitalize="none" autoComplete="email" textContentType="emailAddress" returnKeyType="next" onSubmitEditing={() => refs.phone.current?.focus()} />
-        <Field ref={refs.phone} label="Mobile number" prefix="+91" value={form.phone} hint="Customers who book you can reach you on this number." onChangeText={set('phone')} keyboardType="phone-pad" autoComplete="tel-national" textContentType="telephoneNumber" maxLength={11} returnKeyType="next" onSubmitEditing={() => refs.password.current?.focus()} />
-        <Field ref={refs.password} label="Password" value={form.password} secureToggle hint="At least 8 characters." onChangeText={set('password')} maxLength={128} autoComplete="new-password" textContentType="newPassword" returnKeyType="next" onSubmitEditing={() => refs.confirm.current?.focus()} />
-        <Field ref={refs.confirm} label="Confirm password" value={form.confirm} secureToggle onChangeText={set('confirm')} maxLength={128} autoComplete="new-password" textContentType="newPassword" returnKeyType="go" onSubmitEditing={submit} />
+        <Field testID="register-name" ref={refs.fullName} label="Your name" value={form.fullName} onChangeText={set('fullName')} maxLength={120} autoComplete="name" textContentType="name" autoCapitalize="words" returnKeyType="next" onSubmitEditing={() => refs.businessName.current?.focus()} />
+        <Field testID="register-business" ref={refs.businessName} label="Business name" value={form.businessName} onChangeText={set('businessName')} maxLength={120} autoCapitalize="words" returnKeyType="next" onSubmitEditing={() => refs.email.current?.focus()} />
+        <Field testID="register-email" ref={refs.email} label="Business email" value={form.email} onChangeText={set('email')} keyboardType="email-address" autoCapitalize="none" autoComplete="email" textContentType="emailAddress" returnKeyType="next" onSubmitEditing={() => refs.phone.current?.focus()} />
+        <Field testID="register-phone" ref={refs.phone} label="Mobile number" prefix="+91" value={form.phone} hint="Customers who book you can reach you on this number." onChangeText={set('phone')} keyboardType="phone-pad" autoComplete="tel-national" textContentType="telephoneNumber" maxLength={11} returnKeyType="next" onSubmitEditing={() => refs.password.current?.focus()} />
+        <Field testID="register-password" ref={refs.password} label="Password" value={form.password} secureToggle hint="At least 8 characters." onChangeText={set('password')} maxLength={128} autoComplete="new-password" textContentType="newPassword" returnKeyType="next" onSubmitEditing={() => refs.confirm.current?.focus()} />
+        <Field testID="register-confirm" ref={refs.confirm} label="Confirm password" value={form.confirm} secureToggle onChangeText={set('confirm')} maxLength={128} autoComplete="new-password" textContentType="newPassword" returnKeyType="go" onSubmitEditing={submit} />
       </Animated.View>
     </Screen>
   );

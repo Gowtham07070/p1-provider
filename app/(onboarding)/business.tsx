@@ -124,12 +124,12 @@ export default function Business() {
       : <Button label={saving ? 'Saving…' : documentMissing ? 'Save and add document' : 'Save'} busy={saving} disabled={!providerId || saving || !changed || !valid} onPress={() => void save()} />}
   >
     {error ? <Banner tone="bad" icon="alert" title="Your details weren’t saved">{error}</Banner> : null}
-    <Field label="Business name" value={name} editable={!saving && !locked} maxLength={NAME_MAX} autoCapitalize="words" returnKeyType="next"
+    <Field testID="business-name" label="Business name" value={name} editable={!saving && !locked} maxLength={NAME_MAX} autoCapitalize="words" returnKeyType="next"
       placeholder="The Bloom Studio" error={show('name')}
       hint={locked ? 'Verified, so your name is locked. Request a change and our team will review it.' : undefined}
       onChangeText={value => { setName(value); setError(''); }} onBlur={() => setTouched(seen => ({ ...seen, name: true }))} />
     {locked ? <View style={{ marginTop: 12 }}>
-      <Button label="Request a name change" variant="secondary" icon="edit" onPress={() => router.push('/(onboarding)/name-change' as never)} />
+      <Button testID="business-request-name-change" label="Request a name change" variant="secondary" icon="edit" onPress={() => router.push('/(onboarding)/name-change' as never)} />
     </View> : null}
     <Field label="What you do" value={about} editable={!saving} maxLength={ABOUT_MAX} multiline
       placeholder="Fresh-flower decor for weddings and family functions across Bengaluru. Marigold and jasmine work is our speciality."

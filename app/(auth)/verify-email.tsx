@@ -111,12 +111,12 @@ export default function VerifyEmail() {
       chromeOpacity={fade}
       scrollRef={scrollRef}
       header={{ kind: 'back', backLabel: 'Back', onBack: goBack, title: 'Verify your email', sub: codeStepSubtitle(email, record) }}
-      footer={<Button label="Verify email" onPress={submit} disabled={sending} />}
+      footer={<Button testID="verify-submit" label="Verify email" onPress={submit} disabled={sending} />}
     >
       <FormLogo />
       <Animated.View style={{ opacity: fade }}>
         <FormMessage message={message?.text} tone={message?.tone} />
-        <OtpBoxes value={code} onChange={value => { setCode(value); if (message?.tone === 'bad') setMessage(null); }} autoFocus />
+        <OtpBoxes testID="verify-code" value={code} onChange={value => { setCode(value); if (message?.tone === 'bad') setMessage(null); }} autoFocus />
       </Animated.View>
       {/* The design leaves this link out of the entrance fade, as on the sign-in screen. */}
       <Button label={cooldown > 0 ? `Send a new code in ${cooldown}s` : 'Send a new code'} variant="ghost" block={false} busy={sending}

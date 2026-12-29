@@ -28,3 +28,5 @@ yarn-error.log*
 
 expo-env.d.ts
 # @end expo-cli
+# Maestro UI test results (reports, screenshots, logs)
+e2e-results/

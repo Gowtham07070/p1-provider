@@ -1,0 +1,14 @@
+export type OfferedService = { categoryId: string; name: string };
+export type CapacityPolicy = { categoryId: string | null; capacity: number; setupBufferMinutes: number; teardownBufferMinutes: number; confirmed: boolean };
+export type CapacityDraft = { capacities: Record<string, number>; setupBufferMinutes: number; teardownBufferMinutes: number };
+export type CapacityRequest = { categoryId: string; capacity: number; setupBufferMinutes: number; teardownBufferMinutes: number };
+export declare const MAX_CAPACITY: number;
+export declare const BUFFER_CHOICES: readonly (readonly [number, string])[];
+export declare function clampCapacity(value: unknown): number;
+export declare function offeredServices(profile: { services?: readonly unknown[] } | null | undefined): OfferedService[];
+export declare function unconfirmedServices(services: readonly OfferedService[] | null | undefined, policies: readonly CapacityPolicy[] | null | undefined): OfferedService[];
+export declare function serviceNames(services: readonly OfferedService[] | null | undefined): string;
+export declare function capacityDraft(services: readonly OfferedService[] | null | undefined, policies: readonly CapacityPolicy[] | null | undefined): CapacityDraft;
+export declare function capacityRequests(services: readonly OfferedService[] | null | undefined, draft: CapacityDraft): CapacityRequest[];
+export declare function capacityLabel(capacity: number): string;
+export declare function bufferLabel(minutes: number): string;

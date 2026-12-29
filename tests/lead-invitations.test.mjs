@@ -82,8 +82,10 @@ test('invitations read as a partner would: status, time left, deadline, event, g
   assert.equal(view.inviteBudget(snapshot), '₹50,000 – ₹80,000');
   assert.equal(view.inviteBudget({ budgetMax: 80000 }), 'Up to ₹80,000');
   assert.equal(view.inviteBudget({}), '');
-  const sorted = view.sortInvites([{ id: 'late', expiresAt: at(40) }, { id: 'soon', expiresAt: at(2) }], true).map(item => item.id);
-  assert.deepEqual(sorted, ['soon', 'late']);
+  // Newest invitation first, open or past, so one that just arrived is at the top.
+  const invites = [{ id: 'older', createdAt: at(-30), expiresAt: at(18) }, { id: 'newest', createdAt: at(-1), expiresAt: at(47) }, { id: 'middle', createdAt: at(-5), expiresAt: at(43) }];
+  assert.deepEqual(view.sortInvites(invites, true).map(item => item.id), ['newest', 'middle', 'older']);
+  assert.deepEqual(view.sortInvites(invites, false).map(item => item.id), ['newest', 'middle', 'older']);
 });
 
 test('the invitation screens use the v2 layout: open and past tabs, and the reply in a bottom bar with notes only when needed', async () => {

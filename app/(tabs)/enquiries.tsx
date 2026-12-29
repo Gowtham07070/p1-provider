@@ -6,7 +6,8 @@ import { useAuth } from '@/providers/AuthProvider';
 import { friendlyError } from '@/services/api';
 import { inquiries, leads } from '@/services/client';
 import { inviteCache } from '@/services/invite-cache';
-import { LEAD_FILTERS, invitationSummary, leadCounts, leadMatches, leadSections, leadStage, leadStatus, leadSummary, leadTitle, leadWhen, leadWho } from '@/services/tab-view.mjs';
+import { LEAD_FILTERS, invitationSummary, leadCounts, leadMatches, leadSections, leadStage, leadStatus, leadSummary, leadTitle, leadWhen, leadWho, replyDue } from '@/services/tab-view.mjs';
+import { inviteStatus } from '@/services/lead-invitation-view.mjs';
 import type { Inquiry, LeadInvitation } from '@/services/types';
 import { Banner, Button, Cell, Chip, ChipRow, Field, Group, Icon, Loadable, Screen, SectionHeading, Skeleton, StateView, Tag, categoryIcon, type, useTokens, LoadError } from '@/ui';
 
@@ -50,13 +51,18 @@ export default function Leads() {
 
   const retry = () => { setRefreshing(true); setReload(n => n + 1); };
   const searched = useMemo(() => (data ?? []).filter(item => leadMatches(item, search)), [data, search]);
-  const counts = useMemo(() => leadCounts(searched), [searched]);
+  // This partner's invitation to each lead: one still waiting on their reply puts the lead under "Needs action", at the top.
+  const inviteOf = useMemo(() => {
+    const byRequest = new Map((invites ?? []).map(invite => [invite.requestId, invite]));
+    return (item: Inquiry) => byRequest.get(item.id);
+  }, [invites]);
+  const counts = useMemo(() => leadCounts(searched, inviteOf), [searched, inviteOf]);
   // In stage order (needs action, in progress, booked, closed), so the step-by-step cap below cuts from the end of the list.
-  const rows = useMemo(() => leadSections(searched.filter(item => filter === 'ALL' || leadStage(item.status) === filter)).flatMap(section => section.rows), [searched, filter]);
-  const sections = useMemo(() => leadSections(rows.slice(0, shown)), [rows, shown]);
+  const rows = useMemo(() => leadSections(searched.filter(item => filter === 'ALL' || leadStage(item.status, inviteOf(item)) === filter), inviteOf).flatMap(section => section.rows), [searched, filter, inviteOf]);
+  const sections = useMemo(() => leadSections(rows.slice(0, shown), inviteOf), [rows, shown, inviteOf]);
   useEffect(() => setShown(PAGE), [filter, search]);
   const filtered = filter !== 'ALL' || !!search.trim();
-  const toDo = useMemo(() => leadCounts(data ?? []).ACTION, [data]);
+  const toDo = useMemo(() => leadCounts(data ?? [], inviteOf).ACTION, [data, inviteOf]);
   const invitation = invites ? invitationSummary(invites) : null;
   const invitationSub = invites === undefined ? 'Checking for new requests…' : invitation ? invitation.text : 'Couldn’t check just now. Open to try again.';
 
@@ -92,7 +98,7 @@ export default function Leads() {
                 <View key={section.key}>
                   <SectionHeading title={section.label} trailing={String(counts[section.key])} />
                   <Group>
-                    {section.rows.map(item => <LeadRow key={item.id} item={item} stage={section.key} />)}
+                    {section.rows.map(item => <LeadRow key={item.id} item={item} stage={section.key} invite={inviteOf(item)} />)}
                   </Group>
                 </View>
               ))}
@@ -115,9 +121,10 @@ export default function Leads() {
  * One lead: what it is with the event date on the right, who and where, the customer's need on one line, and the exact status as a
  * tag underneath, so long statuses never squeeze the text.
  */
-function LeadRow({ item, stage }: { item: Inquiry; stage: string }) {
+function LeadRow({ item, stage, invite }: { item: Inquiry; stage: string; invite?: LeadInvitation }) {
   const t = useTokens();
-  const [label, tone] = leadStatus(item.status);
+  // Waiting on this partner's reply: say where their invitation stands ("New", "Question sent"…) rather than the request's "Matching".
+  const [label, tone] = replyDue(invite) && leadStage(item.status) !== 'ACTION' ? inviteStatus(invite) : leadStatus(item.status);
   const title = leadTitle(item);
   const who = leadWho(item);
   const when = leadWhen(item);

@@ -55,8 +55,8 @@ export default function Welcome() {
         </Animated.View>
       </View>
       <Animated.View style={[styles.acts, settle]}>
-        <Button label="Become a partner" onPress={() => open('/(auth)/register')} />
-        <Button label="Sign in" variant="secondary" onPress={() => open('/(auth)/login')} />
+        <Button testID="welcome-join" label="Become a partner" onPress={() => open('/(auth)/register')} />
+        <Button testID="welcome-sign-in" label="Sign in" variant="secondary" onPress={() => open('/(auth)/login')} />
         {pending ? <Button label={`Finish verifying ${pending.email}`} variant="ghost" icon="mail" onPress={() => finish(pending.email)} /> : null}
       </Animated.View>
     </View>

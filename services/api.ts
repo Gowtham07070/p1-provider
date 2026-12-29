@@ -5,7 +5,10 @@ import { apiErrorFields } from './api-error.mjs';
 import { OFFLINE_CODE, OFFLINE_MESSAGE, reportOnline } from './network';
 
 // Plain http is accepted only in development builds (a backend on this computer); release builds must use https.
-export const API_BASE_URL = resolveApiBaseUrl(process.env.EXPO_PUBLIC_API_BASE_URL, { allowHttp: typeof __DEV__ !== 'undefined' && __DEV__ });
+// Automated UI tests (scripts/e2e-android.sh) point a development build at their own throwaway backend with EXPO_PUBLIC_E2E_API_BASE_URL.
+// It is a separate name because in a development build the project's .env files override EXPO_PUBLIC_API_BASE_URL; release builds never set it.
+const E2E_API_BASE_URL = typeof __DEV__ !== 'undefined' && __DEV__ ? process.env.EXPO_PUBLIC_E2E_API_BASE_URL : undefined;
+export const API_BASE_URL = resolveApiBaseUrl(E2E_API_BASE_URL || process.env.EXPO_PUBLIC_API_BASE_URL, { allowHttp: typeof __DEV__ !== 'undefined' && __DEV__ });
 const baseURL = API_BASE_URL;
 export const api = axios.create({ baseURL, timeout: 15_000, headers: { Accept: 'application/json', 'Content-Type': 'application/json' } });
 const tokenKeys = { access: 'keystone.access', refresh: 'keystone.refresh' };

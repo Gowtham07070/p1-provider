@@ -100,8 +100,8 @@ export function inviteBudget(snapshot) {
   return high ? `Up to ${high}` : low ? `From ${low}` : '';
 }
 
-/** Open invitations soonest deadline first; past ones latest first. */
-export function sortInvites(items, open) {
-  const at = item => Date.parse(item?.expiresAt ?? '') || 0;
-  return [...(items ?? [])].sort((a, b) => (open ? at(a) - at(b) : at(b) - at(a)));
+/** Newest invitation first, open or past, so one that just arrived is at the top. `open` is kept for callers; the order is the same. */
+export function sortInvites(items, _open) {
+  const at = item => Date.parse(item?.createdAt ?? '') || Date.parse(item?.expiresAt ?? '') || 0;
+  return [...(items ?? [])].sort((a, b) => at(b) - at(a));
 }

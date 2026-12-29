@@ -65,5 +65,10 @@ export const ICON_PATHS = {
   flag: 'M5 21V4M5 4h11l-2 4 2 4H5',
   bookmark: 'M6 3h12v18l-6-4-6 4z',
   thumb: 'M7 10v10H4V10zM7 10l4-7c1.7 0 2.7 1.2 2.4 2.9L13 9h5.5a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 17.3 20H7',
+  // Chat actions, as in WhatsApp: a thumbtack (pin; `pin` is the map marker), an archive box, a bin and a no-entry sign (block).
+  tack: 'M9 3h6l-1 6 3 3v2H7v-2l3-3zM12 14v7',
+  archive: 'M3 4h18v4H3zM5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4',
+  trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6',
+  block: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM5.6 5.6l12.8 12.8',
 } as const;
 export type IconName = keyof typeof ICON_PATHS;

@@ -1,0 +1,42 @@
+appId: com.keystone.events.provider
+name: Sign up as a new partner and verify the e-mail with the code
+tags: [auth]
+env:
+  SIGNUP_EMAIL: e2e.partner@example.com
+---
+- clearState
+- launchApp
+- tapOn:
+    id: welcome-join
+- tapOn:
+    id: register-name
+- inputText: E2E Partner
+# The keyboard's Next key moves to the next field, as a person would (fields further down are under the keyboard).
+- pressKey: Enter
+- inputText: E2E Test Events
+- pressKey: Enter
+- inputText: ${SIGNUP_EMAIL}
+- pressKey: Enter
+- inputText: "9000099002"
+- pressKey: Enter
+- inputText: ${NEW_PASSWORD}
+- pressKey: Enter
+- inputText: ${NEW_PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: register-submit
+# The account waits for the e-mailed code. The test backend gives this address the fixed code.
+- extendedWaitUntil:
+    visible:
+      id: verify-code
+    timeout: 30000
+- tapOn:
+    id: verify-code
+- inputText: ${CODE}
+- tapOn:
+    id: verify-submit
+- extendedWaitUntil:
+    notVisible:
+      id: verify-code
+    timeout: 30000
+- takeScreenshot: after-sign-up

@@ -60,14 +60,14 @@ export default function BusinessNameChange() {
 
   return (
     <Screen header={header}
-      footer={<Button label={sending ? 'Sending…' : 'Send request'} busy={sending} disabled={sending || !!problem || !!reasonIssue} onPress={() => void submit()} />}>
+      footer={<Button testID="name-change-submit" label={sending ? 'Sending…' : 'Send request'} busy={sending} disabled={sending || !!problem || !!reasonIssue} onPress={() => void submit()} />}>
       {error ? <Banner tone="bad" icon="alert" title="Request not sent">{error}</Banner> : null}
       <Group>
         <Cell icon="shield" title="Current name" sub={current.name} />
       </Group>
-      <Field label="New business name" value={name} onChangeText={value => { setName(value); setError(''); }} maxLength={NAME_MAX} autoCapitalize="words" returnKeyType="next"
+      <Field testID="name-change-name" label="New business name" value={name} onChangeText={value => { setName(value); setError(''); }} maxLength={NAME_MAX} autoCapitalize="words" returnKeyType="next"
         placeholder="The name customers should see" error={touched ? problem ?? undefined : undefined} />
-      <Field label="Reason" optional value={reason} onChangeText={value => { setReason(value); setError(''); }} maxLength={REASON_MAX} multiline lines={3}
+      <Field testID="name-change-reason" label="Reason" optional value={reason} onChangeText={value => { setReason(value); setError(''); }} maxLength={REASON_MAX} multiline lines={3}
         hint="Helps our team check the change." error={touched ? reasonIssue ?? undefined : undefined} />
     </Screen>
   );

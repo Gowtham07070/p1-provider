@@ -9,6 +9,8 @@ import { eventCache } from '@/services/event-cache';
 import { inviteCache } from '@/services/invite-cache';
 import { NotificationBell } from '@/components/NotificationBell';
 import { businessSnapshot } from '@/services/business-snapshot';
+import { bookingCapacity } from '@/services/booking-capacity';
+import { serviceNames, unconfirmedServices, type OfferedService } from '@/services/capacity-view.mjs';
 import type { Inquiry, LeadInvitation } from '@/services/types';
 import { Banner, Button, Cell, Group, Icon, Loadable, Screen, SectionHeading, Skeleton, Ticket, dateParts, daysUntil, greeting, shortDate, shadow, useTokens, LoadError } from '@/ui';
 
@@ -70,12 +72,25 @@ export default function Dashboard() {
     return () => { active = false; };
   }, [user?.id, reload]));
 
+  // A verified, live partner's services that customers cannot book yet: no bookings-at-the-same-time setting saved for them (a
+  // booking request for such a service is refused). Only verified partners can save it, so nobody else is asked to.
+  const [unbookable, setUnbookable] = useState<OfferedService[] | null>(null);
+  useFocusEffect(useCallback(() => {
+    if (business?.live !== true || !user?.id) { setUnbookable(null); return undefined; }
+    const controller = new AbortController();
+    Promise.all([bookingCapacity.mine(controller.signal), bookingCapacity.offered(controller.signal)])
+      .then(([settings, services]) => { if (!controller.signal.aborted) setUnbookable(settings.canConfigure ? unconfirmedServices(services, settings.policies) : null); })
+      .catch(() => { if (!controller.signal.aborted) setUnbookable(null); });
+    return () => controller.abort();
+  }, [business?.live, user?.id, reload]));
+
   const retry = () => { setRefreshing(true); setReload((value) => value + 1); };
 
   const view = useMemo(() => {
     if (!data) return null;
     const pendingLeads = data.leads.filter((item) => OPEN_LEAD.includes(item.status) && Date.parse(item.expiresAt) > now)
-      .sort((a, b) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt));
+      // Newest first: a lead that just arrived is at the top.
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
     const activeEvents = data.events.filter((item) => activeEventStatuses.has(item.status));
     const openTasks = data.tasks.filter((item) => !['COMPLETED', 'CANCELLED'].includes(item.status));
     const blocked = openTasks.filter((item) => item.status === 'BLOCKED');
@@ -116,6 +131,15 @@ export default function Dashboard() {
           </View>
           <Icon name="chev" size={22} color={t.ink} />
         </Pressable>
+      ) : null}
+
+      {unbookable?.length ? (
+        <View style={{ marginBottom: 16 }}>
+          <Banner tone="warn" icon="calendar" title="Customers can’t book you yet"
+            action={<Button testID="capacity-prompt" label="Set it now" size="sm" variant="secondary" onPress={() => router.push('/capacity')} />}>
+            Set how many bookings you can take at the same time for {serviceNames(unbookable)}. Until then customers can ask for quotes but cannot book.
+          </Banner>
+        </View>
       ) : null}
 
       {error && !data ? (

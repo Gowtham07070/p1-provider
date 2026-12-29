@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { chatDay, chatRows, chatTitle, deliveryMark, initials, previewText } from '../services/chat-view.mjs';
+import { chatDay, chatRows, chatTitle, deliveryMark, hasConversation, initials, previewText } from '../services/chat-view.mjs';
 
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 const me = 'me', her = 'her';
@@ -106,4 +106,20 @@ test('sending keeps the keyboard up, like WhatsApp', async () => {
   assert.match(chat, /setDraft\(''\);sendTyping\(id,false\);\s*try\{\s*const confirmed=await partnerMessaging\.send/);
   // A failed send gives the text back without overwriting anything new.
   assert.match(chat, /setDraft\(current=>current\|\|body\);/);
+});
+
+test('a customer is listed in Messages only once someone has written, not when the chat was only opened', async () => {
+  assert.equal(hasConversation({ type: 'BOOKING_DIRECT', lastMessage: null, unreadCount: 0 }), false);
+  assert.equal(hasConversation({ type: 'BOOKING_DIRECT' }), false);
+  assert.equal(hasConversation(null), false);
+  assert.equal(hasConversation({ type: 'BOOKING_DIRECT', lastMessage: { body: 'Hi', senderId: her } }), true);
+  // A removed message is still a conversation that happened.
+  assert.equal(hasConversation({ type: 'BOOKING_DIRECT', lastMessage: { body: null, senderId: her } }), true);
+  assert.equal(hasConversation({ type: 'EVENT_COORDINATION', lastMessage: null, unreadCount: 1 }), true);
+  const inbox = await read('app/(tabs)/messages.tsx');
+  assert.match(inbox, /const visible=useMemo\(\(\)=>rows\.filter\(hasConversation\),\[rows\]\)/);
+  assert.match(inbox, /return visible\.filter\(r=>\(filter==='ALL'/);
+  assert.match(inbox, /:!visible\.length\?<>\{archivedRow\}<StateView icon="chat"/);
+  // Empty chats are still watched, so the row appears the moment the first message arrives.
+  assert.match(inbox, /const watchIds=rows\.slice\(0,30\)/);
 });

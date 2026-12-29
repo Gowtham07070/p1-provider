@@ -44,7 +44,7 @@ export function TabBar({ state, emitter, navigateToTab, insets, badges }: BarPro
           if (!focused && !event.defaultPrevented) { selectionTick(); navigateToTab(route.key); }
         };
         return (
-          <TabItem key={name} label={label} icon={icon} focused={focused} disabled={disabled} badge={badge} onPress={onPress}
+          <TabItem key={name} testID={`tab-${name}`} label={label} icon={icon} focused={focused} disabled={disabled} badge={badge} onPress={onPress}
             onLongPress={() => { if (route) emitter.emit({ type: 'tabLongPress', target: route.key }); }} />
         );
       })}
@@ -56,8 +56,8 @@ export function TabBar({ state, emitter, navigateToTab, insets, badges }: BarPro
  * One tab: an active-indicator pill springs in behind the icon when the tab is selected (Material 3), and the item dips slightly while
  * pressed. With Reduce motion on, the pill simply appears.
  */
-function TabItem({ label, icon, focused, disabled, badge, onPress, onLongPress }: {
-  label: string; icon: IconName; focused: boolean; disabled: boolean; badge: number; onPress: () => void; onLongPress: () => void;
+function TabItem({ testID, label, icon, focused, disabled, badge, onPress, onLongPress }: {
+  testID?: string; label: string; icon: IconName; focused: boolean; disabled: boolean; badge: number; onPress: () => void; onLongPress: () => void;
 }) {
   const t = useTokens();
   const selected = useRef(new Animated.Value(focused ? 1 : 0)).current;
@@ -73,6 +73,7 @@ function TabItem({ label, icon, focused, disabled, badge, onPress, onLongPress }
   const color = focused ? t.link : t.tertiary;
   return (
     <Pressable
+      testID={testID}
       disabled={disabled}
       accessibilityRole="tab"
       accessibilityState={{ selected: focused, disabled }}

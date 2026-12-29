@@ -1,0 +1,23 @@
+appId: com.keystone.events.provider
+name: A partner changes the phone number with the password; while SMS is off it waits for Keystone to confirm it
+tags: [phone]
+---
+- runFlow: subflows/sign-in-as-partner.yaml
+- tapOn:
+    id: tab-profile
+- scrollUntilVisible:
+    element: Change phone number
+- tapOn: Change phone number
+- tapOn:
+    id: phone-new-number
+- inputText: "9000099003"
+- tapOn:
+    id: phone-password
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: phone-change-submit
+- extendedWaitUntil:
+    visible: .*(not confirmed|team will call|confirm).*
+    timeout: 20000
+- takeScreenshot: phone-changed

@@ -76,11 +76,12 @@ test('Leads groups leads by stage, counts each filter and sorts open leads soone
   assert.equal(view.leadStage('CONVERTED'), 'BOOKED');
   assert.equal(view.leadStage('SOMETHING_NEW'), 'ACTIVE');
   const rows = [
-    { id: 'a', status: 'NEW', eventDate: '2027-02-01' }, { id: 'b', status: 'QUOTATION_PENDING', eventDate: '2027-01-05' }, { id: 'c', status: 'NEW' },
-    { id: 'd', status: 'CONVERTED', eventDate: '2026-11-01' }, { id: 'e', status: 'CONVERTED', eventDate: '2027-03-01' }, { id: 'f', status: 'CLOSED' },
+    { id: 'a', status: 'NEW', eventDate: '2027-01-05', createdAt: '2026-12-20T10:00:00Z' }, { id: 'b', status: 'QUOTATION_PENDING', eventDate: '2027-06-01', createdAt: '2026-12-27T12:00:00Z' },
+    { id: 'c', status: 'NEW', eventDate: '2027-02-01' },
+    { id: 'd', status: 'CONVERTED', createdAt: '2026-11-01T10:00:00Z' }, { id: 'e', status: 'CONVERTED', createdAt: '2026-12-01T10:00:00Z' }, { id: 'f', status: 'CLOSED' },
   ];
   assert.deepEqual(view.leadCounts(rows), { ALL: 6, ACTION: 3, ACTIVE: 0, BOOKED: 2, CLOSED: 1 });
-  // Stage order, empty stages left out; open leads soonest first with undated last, booked work latest first.
+  // Stage order, empty stages left out; in every stage the newest request first (whatever its event date), one without a time last.
   assert.deepEqual(view.leadSections(rows).map(section => [section.key, section.rows.map(row => row.id)]), [['ACTION', ['b', 'a', 'c']], ['BOOKED', ['e', 'd']], ['CLOSED', ['f']]]);
 });
 
@@ -100,7 +101,7 @@ test('the Leads tab is ordered invitations, search, stage filters with counts, t
   assert.ok(order.every(at => at > 0), 'a part of the Leads layout is missing');
   assert.deepEqual([...order].sort((x, y) => x - y), order, 'the Leads layout is out of order');
   assert.match(leads, /<Chip key=\{value\} label=\{label\} count=\{data \? counts\[value\] : undefined\}/);
-  assert.match(leads, /leadSections\(rows\.slice\(0, shown\)\)/);
+  assert.match(leads, /leadSections\(rows\.slice\(0, shown\), inviteOf\)/);
 });
 
 test('a lead row shows who and where, and a short event date with the year only when it is not this year', async () => {
@@ -238,4 +239,39 @@ test('a lead is titled by its category, else its event type in words', async () 
   assert.equal(leadTitle({ category: { name: 'Wedding decor' }, eventType: 'WEDDING' }), 'Wedding decor');
   assert.equal(leadTitle({ eventType: 'BIRTHDAY_PARTY' }), 'Birthday party');
   assert.equal(leadTitle({}), 'Event enquiry');
+});
+
+test('new leads are at the top everywhere in the partner app', async () => {
+  const dashboard = await readFile(new URL('../app/(tabs)/dashboard.tsx', import.meta.url), 'utf8');
+  assert.match(dashboard, /\.sort\(\(a, b\) => Date\.parse\(b\.createdAt\) - Date\.parse\(a\.createdAt\)\)/, 'Today: open leads newest first');
+  const view = await import('../services/tab-view.mjs');
+  const rows = [{ id: 'old', status: 'NEW', createdAt: '2026-12-01T00:00:00Z' }, { id: 'new', status: 'NEW', createdAt: '2026-12-27T00:00:00Z' }];
+  assert.deepEqual(view.leadSections(rows)[0].rows.map(row => row.id), ['new', 'old'], 'Enquiries tab');
+});
+
+test('a lead still waiting on the partner\'s reply needs action, so a request that was just sent sits at the top', async () => {
+  const view = await import('../services/tab-view.mjs');
+  const now = Date.parse('2026-12-27T13:00:00Z');
+  const soon = '2026-12-29T12:00:00Z'; const gone = '2026-12-27T12:00:00Z';
+  // The server calls a just-sent request "Matching" (PROVIDER_MATCHING); the partner's invitation says it waits on them.
+  assert.equal(view.leadStage('PROVIDER_MATCHING'), 'ACTIVE');
+  for (const status of ['INVITED', 'VIEWED', 'CLARIFICATION_REQUESTED', 'INTERESTED']) assert.equal(view.leadStage('PROVIDER_MATCHING', { status, expiresAt: soon }, now), 'ACTION', status);
+  assert.equal(view.leadStage('PROVIDER_MATCHING', { status: 'QUOTED', expiresAt: soon }, now), 'ACTIVE', 'quote sent: waiting on the customer');
+  assert.equal(view.leadStage('PROVIDER_MATCHING', { status: 'INVITED', expiresAt: gone }, now), 'ACTIVE', 'ran out');
+  assert.equal(view.leadStage('CLOSED', { status: 'INVITED', expiresAt: soon }, now), 'CLOSED');
+  assert.equal(view.leadStage('CONVERTED', { status: 'INVITED', expiresAt: soon }, now), 'BOOKED');
+  const far = '2099-01-01T00:00:00Z';
+  const rows = [
+    { id: 'quote', status: 'QUOTATION_PENDING', createdAt: '2026-12-26T05:58:00Z' },
+    { id: 'just-sent', status: 'PROVIDER_MATCHING', createdAt: '2026-12-27T12:33:00Z' },
+    { id: 'quoted', status: 'PROVIDER_MATCHING', createdAt: '2026-12-27T12:40:00Z' },
+  ];
+  const invites = { 'just-sent': { status: 'INVITED', expiresAt: far }, quoted: { status: 'QUOTED', expiresAt: far } };
+  const inviteOf = row => invites[row.id];
+  assert.deepEqual(view.leadSections(rows, inviteOf).map(s => [s.key, s.rows.map(r => r.id)]), [['ACTION', ['just-sent', 'quote']], ['ACTIVE', ['quoted']]]);
+  assert.equal(view.leadCounts(rows, inviteOf).ACTION, 2);
+  const tab = await read('app/(tabs)/enquiries.tsx');
+  assert.match(tab, /leadSections\(rows\.slice\(0, shown\), inviteOf\)/);
+  assert.match(tab, /leadCounts\(searched, inviteOf\)/);
+  assert.match(tab, /replyDue\(invite\) && leadStage\(item\.status\) !== 'ACTION' \? inviteStatus\(invite\)/, 'the tag says "New", not "Matching"');
 });

@@ -59,6 +59,77 @@ export function money(text) {
 
 const paise = text => { const value = money(text); return value === null ? 0 : Math.round(Number(value) * 100); };
 
+/**
+ * How the customer pays a quote. Every quote carries a structured plan, without which Keystone cannot set up the booking's payments
+ * and the customer cannot pay online. The default (Keystone's default plan): 30% when the customer books, the balance 7 days before
+ * the event. Partners can ask for 50%, the whole amount, or an amount of their own instead.
+ */
+export const PAYMENT_PLANS = [['30', '30% advance'], ['50', '50% advance'], ['full', 'Full payment'], ['custom', 'Other amount']];
+export const DEFAULT_PAYMENT_PLAN = '30';
+export const BALANCE_DAYS_BEFORE_EVENT = 7;
+const DAY_MS = 86_400_000;
+
+/** Paise from a money string, exactly as Keystone reads it ("1000.5" -> 100050); 0 when it is not an amount. */
+function exactPaise(text) {
+  const value = money(text);
+  if (value === null) return 0;
+  const [whole, fraction = ''] = value.split('.');
+  return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+}
+
+/** The quote's total in paise, calculated the way Keystone calculates it from what is sent. */
+export function quoteTotalPaise(form) {
+  if (form?.mode === 'pdf') return exactPaise(form.total);
+  const lines = (form?.items ?? []).filter(item => item.title.trim() || item.unitPrice.trim());
+  const subtotal = lines.reduce((sum, item) => sum + exactPaise(item.unitPrice) * (Number(item.quantity) || 0), 0);
+  return Math.max(0, subtotal + exactPaise(form?.tax) - exactPaise(form?.discount));
+}
+
+/** The advance for a plan, in paise: 30% or 50% of the total rounded to whole rupees (at least 1 paisa), the whole total, or the amount typed. */
+export function planAdvancePaise(plan, totalPaise, customAdvance = '') {
+  if (!(totalPaise > 0)) return 0;
+  if (plan === 'full') return totalPaise;
+  if (plan === 'custom') return exactPaise(customAdvance);
+  const exact = totalPaise * (plan === '50' ? 50 : 30) / 100;
+  const rupees = Math.round(exact / 100) * 100;
+  return Math.min(totalPaise, Math.max(1, rupees > 0 ? rupees : Math.round(exact)));
+}
+
+/** When the balance falls due: 7 days before the event (an ISO time), or null when the event date is unknown or that day has passed. */
+export function balanceDueAt(eventDate, now = new Date()) {
+  const event = eventDate ? new Date(eventDate) : null;
+  if (!event || Number.isNaN(event.getTime())) return null;
+  const due = new Date(event.getTime() - BALANCE_DAYS_BEFORE_EVENT * DAY_MS);
+  return due > now ? due.toISOString() : null;
+}
+
+/** The structured plan sent with the quote, or null when it cannot be worked out yet (no total, or an invalid advance). */
+export function paymentPolicy(form, now = new Date()) {
+  const total = quoteTotalPaise(form);
+  const advance = planAdvancePaise(form?.paymentPlan ?? DEFAULT_PAYMENT_PLAN, total, form?.customAdvance);
+  if (!(total > 0) || !(advance > 0) || advance > total) return null;
+  const due = advance < total ? balanceDueAt(form?.eventDate, now) : null;
+  return { version: 1, advanceAmountPaise: advance, ...(due ? { balanceDueAt: due } : {}) };
+}
+
+/** What the customer pays and when, in rupees, for the form: the advance, the balance and its due day (YYYY-MM-DD, or null: before the event). */
+export function planSummary(form, now = new Date()) {
+  const policy = paymentPolicy(form, now);
+  if (!policy) return null;
+  const total = quoteTotalPaise(form);
+  return { advance: policy.advanceAmountPaise / 100, balance: (total - policy.advanceAmountPaise) / 100,
+    dueDay: policy.balanceDueAt ? isoDay(new Date(policy.balanceDueAt)) : null };
+}
+
+/** The plan a saved quote used, for revising it: the preset it matches, or "custom" with its advance. The default when it has none. */
+export function planFromPolicy(policy, totalPaise) {
+  const advance = Number(policy?.advanceAmountPaise);
+  if (!(advance > 0) || !(totalPaise > 0)) return { paymentPlan: DEFAULT_PAYMENT_PLAN, customAdvance: '' };
+  if (advance === totalPaise) return { paymentPlan: 'full', customAdvance: '' };
+  for (const plan of ['30', '50']) if (planAdvancePaise(plan, totalPaise) === advance) return { paymentPlan: plan, customAdvance: '' };
+  return { paymentPlan: 'custom', customAdvance: (advance / 100).toFixed(2).replace(/\.00$/, '') };
+}
+
 /** Running totals while typing (an estimate: Keystone calculates the real ones). */
 export function estimate(items, tax = '', discount = '') {
   const subtotal = (items ?? []).reduce((sum, item) => sum + paise(item.unitPrice) * (Number(item.quantity) || 0), 0);
@@ -76,6 +147,16 @@ export function isPdfQuote(quote) {
  * `hasPdf` is whether a PDF is chosen now or already attached to the quote.
  */
 export function quoteProblem(form, now = new Date()) {
+  const problem = quoteFormProblem(form, now);
+  if (problem) return problem;
+  if (form.paymentPlan === 'custom') {
+    if (!(exactPaise(form.customAdvance) > 0)) return 'Enter the advance the customer pays when booking.';
+    if (exactPaise(form.customAdvance) > quoteTotalPaise(form)) return 'The advance can’t be more than the total.';
+  }
+  return '';
+}
+
+function quoteFormProblem(form, now) {
   const { mode, items, total, validUntil, tax, discount, hasPdf } = form;
   if (mode === 'pdf') {
     if (!hasPdf) return 'Choose your quotation PDF.';
@@ -100,6 +181,8 @@ export function quoteProblem(form, now = new Date()) {
 export function quotePayload(form) {
   const { mode, items, total, validUntil, tax, discount, inclusions, exclusions, paymentTerms, cancellationTerms } = form;
   const text = value => (value ?? '').trim();
+  // The payment plan: an advance and when the balance falls due, never a total (Keystone calculates the totals).
+  const policy = paymentPolicy(form);
   const lines = mode === 'pdf'
     ? [{ title: PDF_ITEM_TITLE, quantity: 1, unitPrice: money(total) }]
     : items.filter(item => item.title.trim() || item.unitPrice.trim())
@@ -114,6 +197,7 @@ export function quotePayload(form) {
     ...(text(exclusions) ? { exclusions: text(exclusions) } : {}),
     ...(text(paymentTerms) ? { paymentTerms: text(paymentTerms) } : {}),
     ...(text(cancellationTerms) ? { cancellationTerms: text(cancellationTerms) } : {}),
+    ...(policy ? { paymentPolicy: policy } : {}),
   };
 }
 
