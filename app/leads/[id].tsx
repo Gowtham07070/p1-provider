@@ -162,7 +162,7 @@ export default function LeadInvitationDetail() {
       )}
 
       {/* The customer marked it Priority with a boost, to hear back sooner. */}
-      {priority ? <View style={{ marginTop: 12 }}><Banner tone="warn" icon="star" title={priority}>The customer marked this request Priority to hear back sooner.</Banner></View> : null}
+      {priority ? <View style={{ marginTop: 12 }}><Banner tone="warn" icon="star" title={priority}>The customer added a priority boost to hear back sooner. It is paid on top of the quote to the first vendor they book and pay for this event.</Banner></View> : null}
 
       <SectionHeading title="The event" />
       <Group>

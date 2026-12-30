@@ -11,11 +11,12 @@ test('a request the customer boosted reads "Priority · ₹1,000"; none without 
   for (const none of [{}, { boostPaise: null }, { boostPaise: 0 }, null, undefined]) assert.equal(invitePriority(none), '');
 });
 
-test('the invitations list and the invitation show the Priority mark, and promise no money (nothing is paid out for a boost yet)', async () => {
+test('the invitations list and the invitation show the Priority mark, and say who the boost is paid to: the first vendor booked and paid for the event', async () => {
   const [list, lead, types] = await Promise.all([read('app/leads/index.tsx'), read('app/leads/[id].tsx'), read('services/types.ts')]);
   assert.match(types, /boostPaise\?:number\|null/);
   assert.match(list, /\{priority \? <Tag icon="star" label=\{priority\} tone="warn" \/> : null\}/);
   assert.match(list, /accessibilityLabel=\{\[priority, title, label/);
-  assert.match(lead, /\{priority \? <View style=\{\{ marginTop: 12 \}\}><Banner tone="warn" icon="star" title=\{priority\}>The customer marked this request Priority to hear back sooner\.<\/Banner><\/View> : null\}/);
-  assert.doesNotMatch(lead + list, /paid to you|you will (get|receive)|on top of your quote/i);
+  assert.match(lead, /The customer added a priority boost to hear back sooner\. It is paid on top of the quote to the first vendor they book and pay for this event\./);
+  // Never promised to every vendor invited: only the first booking paid for the event carries it.
+  assert.doesNotMatch(lead + list, /paid to you|you will (get|receive)/i);
 });
