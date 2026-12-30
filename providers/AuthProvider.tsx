@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useState } from 'react';
+import { Image } from 'expo-image';
 import * as SecureStore from 'expo-secure-store';
 import { clearPickedFiles } from '@/services/picked-files';
+import { chatOutgoing } from '@/services/chat-outgoing';
 import { api, ApiError, clearTokens, onSessionExpired, saveTokens } from '@/services/api';
 import { disconnectEventRealtime, setEventRealtimeSession } from '@/realtime/events';
 import { disconnectConversations } from '@/realtime/conversations';
@@ -38,6 +40,15 @@ const PROFILE_KEY = 'keystone.profile';
 /** A cold backend can take 20 s+ to answer; giving up at 15 s abandoned sign-ups the server went on to complete. */
 const AUTH_TIMEOUT = 45_000;
 const Context = createContext<Auth | null>(null);
+/**
+ * Chat photos are private: the ones expo-image keeps (on disk too, by media id) never outlive the session, nor do chat messages still on
+ * their way from this phone.
+ */
+function clearChatMedia() {
+  chatOutgoing.clear();
+  void Image.clearDiskCache().catch(() => undefined);
+  void Image.clearMemoryCache().catch(() => undefined);
+}
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null); const [ready, setReady] = useState(false);
   /** Asks Keystone who is signed in. A session it refuses ends here; a network failure keeps the saved one (the partner may be offline). */
@@ -67,7 +78,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (checkLater) void verify();
   };
   useEffect(() => { load(); }, []);
-  useEffect(() => { onSessionExpired(() => { disconnectEventRealtime(); disconnectConversations(); eventCache.clear(); inviteCache.clear(); businessSnapshot.clear(); chatCache.clear(); clearPickedFiles(); void SecureStore.deleteItemAsync(PROFILE_KEY); setUser(null); }); return () => onSessionExpired(null); }, []);
+  useEffect(() => { onSessionExpired(() => { disconnectEventRealtime(); disconnectConversations(); eventCache.clear(); inviteCache.clear(); businessSnapshot.clear(); chatCache.clear(); clearChatMedia(); clearPickedFiles(); void SecureStore.deleteItemAsync(PROFILE_KEY); setUser(null); }); return () => onSessionExpired(null); }, []);
   const establish = async (res: any) => { const access = res.data.accessToken; const refresh = res.data.refreshToken; if (typeof access !== 'string' || typeof refresh !== 'string' || !res.data.user?.id) throw new ApiError('The server returned an invalid session.', 502, 'INVALID_RESPONSE'); disconnectEventRealtime(); disconnectConversations(); eventCache.clear(); inviteCache.clear(); businessSnapshot.clear(); chatCache.clear(); await clearTokens(); await saveTokens(access, refresh); await SecureStore.setItemAsync(PROFILE_KEY,JSON.stringify(res.data.user)); const next = res.data.user as User; return () => { setUser(next); setEventRealtimeSession(next.id, access); }; };
   const signIn = async (email: string, password: string) => {
     let response;
@@ -100,6 +111,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   },
   requestEmailCode: async (email) => { await api.post('/auth/email-otp/request', { email }, { timeout: AUTH_TIMEOUT }); },
   refreshUser: verify,
-  requestPasswordReset: async (email) => { await api.post('/auth/forgot-password', { email }); }, signOut: async () => { try { await api.post('/auth/logout'); } finally { disconnectEventRealtime(); disconnectConversations(); eventCache.clear(); inviteCache.clear(); businessSnapshot.clear(); chatCache.clear(); clearPickedFiles(); await clearTokens(); await SecureStore.deleteItemAsync(PROFILE_KEY); setUser(null); } } }}>{children}</Context.Provider>;
+  requestPasswordReset: async (email) => { await api.post('/auth/forgot-password', { email }); }, signOut: async () => { try { await api.post('/auth/logout'); } finally { disconnectEventRealtime(); disconnectConversations(); eventCache.clear(); inviteCache.clear(); businessSnapshot.clear(); chatCache.clear(); clearChatMedia(); clearPickedFiles(); await clearTokens(); await SecureStore.deleteItemAsync(PROFILE_KEY); setUser(null); } } }}>{children}</Context.Provider>;
 }
 export const useAuth = () => { const value = useContext(Context); if (!value) throw new Error('AuthProvider is required'); return value; };

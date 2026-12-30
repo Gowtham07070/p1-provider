@@ -33,7 +33,7 @@ export function verificationView(records,publiclyListed){
 export function conversationTitle(row){
   const names=Array.isArray(row?.participants)?row.participants.map(x=>x.name).filter(x=>typeof x==='string'&&x.trim()):[];
   const type=String(row?.type||'').toUpperCase();
-  return type==='EVENT_COORDINATION'?'Event team':type==='BOOKING_DIRECT'?'Booking conversation':type==='CUSTOMER_SUPPORT'||type==='CUSTOMER_ADMIN'?'Customer support':type==='SHARED_EVENT'?'Shared event conversation':names.length?names.slice(0,2).join(', '):'Keystone conversation';
+  return type==='EVENT_COORDINATION'?'Event team':type==='BOOKING_DIRECT'?'Booking conversation':type==='DIRECT'&&names.length?names[0]:type==='DIRECT'?'Customer conversation':type==='CUSTOMER_SUPPORT'||type==='CUSTOMER_ADMIN'?'Customer support':type==='SHARED_EVENT'?'Shared event conversation':names.length?names.slice(0,2).join(', '):'Keystone conversation';
 }
 
 export function safeMessageBody(body){

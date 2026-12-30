@@ -6,6 +6,7 @@ import { Loading } from '@/components/common/UI';
 import { useAuth } from '@/providers/AuthProvider';
 import { friendlyError, normalizeApiError } from '@/services/api';
 import { inquiries, quotations, type QuoteChangeRequest } from '@/services/client';
+import { MessageCustomerButton } from '@/components/MessageCustomerButton';
 import { quoteDocuments, type QuoteDocument, type QuoteUploadStep } from '@/services/quote-documents';
 import { fileSize, isPdfQuote } from '@/services/quote-form.mjs';
 import { quotePlanRows, quoteStatus, quoteValidity } from '@/services/quote-view.mjs';
@@ -164,6 +165,8 @@ export default function QuotationDetail() {
           </View>
         ) : null}
       </View>
+      {/* Questions about the quote, any time: the vendor's one chat with this customer. */}
+      <MessageCustomerButton target={{ quotationId: data.id }} />
 
       <SectionHeading title={pdfQuote ? 'Quotation PDF' : 'Attached PDF'} trailing={docs.length > 1 ? String(docs.length) : undefined} />
       {docs.length ? (

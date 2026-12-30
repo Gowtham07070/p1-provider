@@ -1,5 +1,6 @@
 type Person = { userId?: string; name?: string | null };
-type ConversationLike = { type?: string | null; participants?: Person[] | null; lastMessage?: { body?: string | null; senderId?: string | null } | null };
+type ConversationLike = { type?: string | null; participants?: Person[] | null; lastMessage?: { body?: string | null; senderId?: string | null; media?: string | null } | null };
+export declare const MEDIA_PREVIEW: Readonly<Record<'IMAGE' | 'VIDEO' | 'DOCUMENT' | 'LOCATION', string>>;
 type MessageLike = { id: string; senderId?: string | null; type?: string; createdAt: string; seq?: number | null; deliveryStatus?: string; readBy?: unknown[] };
 export type ChatRow<M extends MessageLike> =
   | { kind: 'message' | 'system'; key: string; message: M; first: boolean; last: boolean }

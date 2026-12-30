@@ -112,7 +112,7 @@ export function leadMatches(item, query) {
 
 /** A conversation's kind as a partner reads it. */
 const CONVERSATION_KIND = {
-  BOOKING_DIRECT: 'Booking', EVENT_COORDINATION: 'Event team', CUSTOMER_SUPPORT: 'Keystone support', CUSTOMER_ADMIN: 'Keystone support',
+  BOOKING_DIRECT: 'Booking', DIRECT: 'Customer', EVENT_COORDINATION: 'Event team', CUSTOMER_SUPPORT: 'Keystone support', CUSTOMER_ADMIN: 'Keystone support',
   SHARED_EVENT: 'Shared event', INQUIRY: 'Enquiry', DISPUTE: 'Dispute',
 };
 export function conversationKind(type) {

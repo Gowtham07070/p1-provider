@@ -5,6 +5,7 @@ import { Loading } from '@/components/common/UI';
 import { useAuth } from '@/providers/AuthProvider';
 import { friendlyError } from '@/services/api';
 import { inquiries, quotations } from '@/services/client';
+import { MessageCustomerButton } from '@/components/MessageCustomerButton';
 import { quoteStage, quoteStatus, quoteValidity } from '@/services/quote-view.mjs';
 import { leadStage, leadStatus, leadTitle } from '@/services/tab-view.mjs';
 import type { Inquiry, Quotation } from '@/services/types';
@@ -115,6 +116,8 @@ export default function InquiryDetail() {
         {customer?.phone ? <Cell icon="phone" title={customer.phone} sub="Call" onPress={() => void Linking.openURL(`tel:${customer.phone}`)} /> : null}
         {customer?.email ? <Cell icon="mail" title={customer.email} sub="Email" onPress={() => void Linking.openURL(`mailto:${customer.email}`)} /> : null}
       </Group>
+      {/* Any time: the vendor's one chat with this customer (Keystone keeps contact details out of it until a booking is paid). */}
+      <MessageCustomerButton target={{ requestId: inquiry.id }} />
 
       {need ? (
         <>

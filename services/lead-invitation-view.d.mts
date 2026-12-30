@@ -13,3 +13,4 @@ export declare function inviteBudget(snapshot: Snapshot): string;
 export declare function sortInvites<T extends Invite>(items: readonly T[] | null | undefined, open: boolean): T[];
 export declare function eventServices(snapshot: unknown): { title: string; budget: string; notes: string }[];
 export declare function isFullEvent(snapshot: unknown): boolean;
+export declare function invitePriority(invite: { boostPaise?: number | null } | null | undefined): string;

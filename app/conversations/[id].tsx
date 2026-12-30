@@ -12,8 +12,12 @@ import type { LiveMessage } from '@/realtime/conversation-manager';
 import { friendlyError } from '@/services/api';
 import { bubbleTime, chatRows, chatTitle, deliveryMark, hueIndex, otherNames, type ChatRow } from '@/services/chat-view.mjs';
 import { chatCache, mergeMessages } from '@/services/chat-cache';
-import { partnerMessaging, type PartnerConversationDetails, type PartnerMessage } from '@/services/partner-messaging';
-import { blockFromError, blockedNotice, chatActionError } from '@/services/chat-actions.mjs';
+import { partnerMessaging, type ChatAction, type PartnerConversationDetails, type PartnerMessage } from '@/services/partner-messaging';
+import { blockFromError, blockedNotice, chatActionError, chatActions } from '@/services/chat-actions.mjs';
+import { ChatActionsSheet } from '@/components/ChatActionsSheet';
+import { MEDIA_WIDTH, MessageMedia } from '@/components/chat/MessageMedia';
+import { ChatMediaModals, useChatMedia, type ShownMessage } from '@/components/chat/useChatMedia';
+import { mediaSummary, messageMedia } from '@/services/chat-media.mjs';
 import { isUUID, safeMessageBody } from '@/services/provider-readiness.mjs';
 import { conversationKind } from '@/services/tab-view.mjs';
 import { ChatWallpaper, chatWallpaperColors } from '@/ui/ChatWallpaper';
@@ -60,7 +64,7 @@ export default function ConversationDetails(){
     shownFor.current=key;
     const next=chatCache.thread(user?.id,id);
     setConversation(next?.details);setItems(next?.messages??[]);setNextCursor(next?.nextCursor??null);
-    setDraft('');setError('');setSendError('');setNotice('');setTyping(false);setOtherReadSeq(0);
+    setDraft('');setError('');setSendError('');setNotice('');setTyping(false);setOtherReadSeq(0);setMenuOpen(false);
     lastSeq.current=Math.max(0,...(next?.messages??[]).map(m=>Number(m.seq)||0));draftKey.current=null;setLive('connecting');
   },[id,user?.id]);
   // Whatever this chat shows is kept for the next time it opens.
@@ -75,10 +79,12 @@ export default function ConversationDetails(){
     if(!owner||!isUUID(id)){setLoading(false);setError('Invalid conversation or account reference.');return()=>ctrl.abort()}
     // What was on screen when this load set off: anything else came in while it ran (sent, held for checking, or delivered live).
     const known=new Set(itemsRef.current.map(m=>m.id));
+    const actedBefore=acted.current;
     void Promise.all([partnerMessaging.get(id,ctrl.signal),partnerMessaging.messages(id,undefined,ctrl.signal)])
       .then(([details,page])=>{
         if(ctrl.signal.aborted||accountRef.current!==owner)return;
-        setConversation(details);
+        // A ⋮ action confirmed while this read was out keeps its result (the read saw the chat from before it).
+        setConversation(current=>acted.current!==actedBefore&&current?{...details,pinned:current.pinned,archived:current.archived,blocked:current.blocked}:details);
         lastSeq.current=Math.max(lastSeq.current,...page.messages.map(m=>Number(m.seq)||0));
         // A last page means nothing older is visible (after the partner deleted the chat, only what came later is): cached messages that
         // are not on it go, and only the page and what came in while this load ran stay.
@@ -143,7 +149,7 @@ export default function ConversationDetails(){
         setTyping(item.state==='start');
         if(item.state==='start')remoteTypingStop.current=setTimeout(()=>setTyping(false),4500);
       },
-      onAccessRevoked:()=>{setItems([]);setConversation(undefined);setError('Conversation access was revoked. Return to Messages to refresh your permissions.')},
+      onAccessRevoked:()=>{setItems([]);setConversation(undefined);setMenuOpen(false);setError('Conversation access was revoked. Return to Messages to refresh your permissions.')},
       onError:message=>setError(message),
     },conversation.access);
     const lifecycle=AppState.addEventListener('change',state=>{if(state==='active'){resumeConversations();reconcile()}else if(state==='background')pauseConversations()});
@@ -200,15 +206,35 @@ export default function ConversationDetails(){
     }
     finally{sendLock.current=false;setSending(false)}
   };
-  const rows=useMemo(()=>chatRows(items),[items]);
+  // Photos, videos, documents and places: the paperclip and camera, the messages on their way from this phone, and the viewers. Keystone
+  // takes them only where contact sharing is unlocked (support chats, or a booking whose advance is verified).
+  const media=useChatMedia({conversationId:id,ownerId:user?.id,ready:conversation?.access==='participant'&&conversation.id===id,
+    locked:conversation?.contactSharing!=='UNLOCKED',
+    onConfirmed:confirmed=>{
+      setItems(previous=>[confirmed,...previous.filter(item=>item.id!==confirmed.id)]);
+      setNotice(confirmed.deliveryStatus==='PENDING'?'Keystone is checking your message before it’s delivered.':'');
+    },
+    onBlocked:block=>setConversation(current=>current?{...current,blocked:block}:current)});
+  // Those still on their way sit below the rest until Keystone confirms them; one that already came back live is not shown twice.
+  const shown=useMemo<ShownMessage[]>(()=>{
+    const arrived=new Set(items.map(m=>m.clientMessageId).filter(Boolean));
+    return [...media.outgoing.filter(m=>!arrived.has(m.id)),...items];
+  },[media.outgoing,items]);
+  const rows=useMemo(()=>chatRows(shown),[shown]);
   const insets=useSafeAreaInsets();
   const keyboardOpen=useKeyboardVisible();
   const ground=chatWallpaperColors(scheme).ground;
   // While this chat is open, the moment the keyboard opens or closes shows the chat's own colour, never a white band.
   useFocusEffect(useCallback(()=>{setKeyboardBackdrop(ground);return()=>setKeyboardBackdrop(null)},[ground]));
-  const listRef=useRef<FlatList<ChatRow<PartnerMessage>>>(null);
+  const listRef=useRef<FlatList<ChatRow<ShownMessage>>>(null);
   const [awayFromBottom,setAwayFromBottom]=useState(false);
   const [unblocking,setUnblocking]=useState(false);
+  // The chat's ⋮ menu: the same pin, archive, block and delete as a long press on the chat in Messages.
+  const [menuOpen,setMenuOpen]=useState(false);
+  /** A ⋮ action is on its way (one at a time); how many have been confirmed (a details read that set off before one must not undo it); and
+   * whether this chat is still the screen in front (to go back only from here). */
+  const acting=useRef(false),acted=useRef(0),inFront=useRef(false);
+  useFocusEffect(useCallback(()=>{inFront.current=true;return()=>{inFront.current=false}},[]));
   const onScroll=(e:NativeSyntheticEvent<NativeScrollEvent>)=>{const away=e.nativeEvent.contentOffset.y>320;if(away!==awayFromBottom)setAwayFromBottom(away)};
 
   // A full placeholder only when nothing is known about this chat yet (opened from a link, not from the list).
@@ -228,6 +254,33 @@ export default function ConversationDetails(){
   const canWrite=conversation?conversation.access==='participant':true;
   // A booking chat blocked either way round shows why, and what to do, in place of the message box.
   const blockNote=blockedNotice(conversation?.blocked,title);
+  const menuItem=conversation&&conversation.access==='participant'&&conversation.id===id?conversation:null;
+  const hasMenu=Boolean(menuItem&&chatActions(menuItem,title).length);
+  /**
+   * An action from the ⋮ menu, as in WhatsApp: archive and delete go back to Messages (which shows the change as it comes back into view),
+   * pin and block stay here.
+   */
+  const actFromMenu=async(key:ChatAction)=>{
+    const owner=user?.id;
+    if(!id||!owner||acting.current)return;
+    acting.current=true;setSendError('');
+    try{
+      const result=await partnerMessaging.act(id,key);
+      if(accountRef.current!==owner)return;
+      acted.current+=1;
+      chatCache.noteAction(owner,id,key,result.blocked??null);
+      if(key==='archive'||key==='unarchive')setConversation(current=>current?{...current,archived:key==='archive',pinned:key==='archive'?false:current.pinned}:current);
+      if(key==='archive'||key==='delete'){
+        if(key==='delete')chatCache.forget(owner,id);
+        // Back to Messages only from this chat: not if the partner already left it while Keystone answered.
+        if(inFront.current&&shownFor.current===`${id}|${owner}`){if(router.canGoBack())router.back();else router.replace('/messages' as never)}
+        return;
+      }
+      if(key==='pin'||key==='unpin')setConversation(current=>current?{...current,pinned:key==='pin'}:current);
+      if(key==='block'||key==='unblock')setConversation(current=>current?{...current,blocked:key==='block'?'BY_ME':result.blocked??null}:current);
+    }catch(cause){if(accountRef.current===owner)setSendError(chatActionError(cause))}
+    finally{acting.current=false}
+  };
   const resolveBlock=async()=>{
     if(!blockNote||!id)return;
     if(blockNote.action==='booking'){if(conversation?.bookingId)router.push(`/bookings/${encodeURIComponent(conversation.bookingId)}` as never);return}
@@ -238,7 +291,7 @@ export default function ConversationDetails(){
   };
   const empty=!draft.trim()||!conversation;
 
-  const renderRow=({item}:{item:ChatRow<PartnerMessage>})=>{
+  const renderRow=({item}:{item:ChatRow<ShownMessage>})=>{
     if(item.kind==='day')return <View style={styles.center}><View style={[styles.dayChip,{backgroundColor:theirsBg}]}><Text style={[styles.dayText,{color:t.secondary}]}>{item.label}</Text></View></View>;
     const row=item.message;
     if(item.kind==='system')return <View style={styles.center}><View style={[styles.note,{backgroundColor:noteBg}]}><Text style={[styles.noteText,{color:noteInk}]}>{row.body||'Conversation update'}</Text></View></View>;
@@ -246,10 +299,30 @@ export default function ConversationDetails(){
     const removed=Boolean(row.withdrawnAt||row.moderationHiddenAt||row.body==null);
     const mark=deliveryMark(row,user?.id,otherReadSeq);
     const sender=row.sender?.name||'Event team';
+    // Photos, videos, documents or a place: drawn in the bubble above the caption (the message's text, which may be empty).
+    const hasMedia=!removed&&messageMedia(row).any;
+    const caption=row.body?.trim()?row.body:'';
+    const said=removed?'message removed':[hasMedia?mediaSummary(row):'',caption].filter(Boolean).join(', ');
+    const spoken=`${mine?'You':sender}: ${said}. ${bubbleTime(row.createdAt)}${mark==='read'?', read':mark==='pending'?', waiting':''}`;
+    // The caption, the time and the ticks: under the media they are read as one (who sent it, what it carries, and whether it was read).
+    const foot=<>
+        {hasMedia&&!caption?<View style={styles.mediaFoot}/>:<Text selectable={!removed} style={[styles.body,removed&&styles.removed,hasMedia&&styles.caption,{color:removed?t.secondary:t.ink}]}>
+          {removed?'This message was removed':row.body}
+          <Text style={styles.spacer}>{mine?SPACER_MINE:SPACER_THEIRS}</Text>
+        </Text>}
+        <View style={styles.meta}>
+            <Text style={[styles.time,{color:t.secondary}]}>{bubbleTime(row.createdAt)}</Text>
+            {mark==='pending'?<Icon name="clock" size={13} color={t.secondary} strokeWidth={2}/>
+              :mark?<Icon name="checks" size={15} color={mark==='read'?(scheme==='dark'?'#53BDEB':'#1E88C9'):t.secondary} strokeWidth={2}/>:null}
+        </View>
+    </>;
     return <View style={[styles.line,mine?styles.lineMine:styles.lineTheirs,{marginTop:item.first?8:2}]}>
+      {/* A bubble with media is not one block for the screen reader: its photos, documents and place are each opened on their own. */}
       <View style={[styles.bubble,{backgroundColor:mine?mineBg:theirsBg},
-        item.first&&(mine?{borderTopRightRadius:0}:{borderTopLeftRadius:0})]}
-        accessible accessibilityLabel={`${mine?'You':sender}: ${removed?'message removed':row.body}. ${bubbleTime(row.createdAt)}${mark==='read'?', read':mark==='pending'?', waiting':''}`}>
+        item.first&&(mine?{borderTopRightRadius:0}:{borderTopLeftRadius:0}),
+        // As wide as its media (which reach 3 points from its edges), so a long caption wraps under them instead of widening it.
+        hasMedia&&{width:MEDIA_WIDTH+6}]}
+        accessible={!hasMedia} accessibilityLabel={hasMedia?undefined:spoken}>
         {/* WhatsApp's tail: the first bubble of a group points at its sender from the top corner. */}
         {item.first?<Svg width={8} height={13} style={mine?styles.tailMine:styles.tailTheirs}>
           <Path d={mine?'M0 0H8C6.4 1.6 2.2 6.6 0 12.5Z':'M8 0H0C1.6 1.6 5.8 6.6 8 12.5Z'} fill={mine?mineBg:theirsBg}/>
@@ -257,15 +330,9 @@ export default function ConversationDetails(){
         {item.first&&!mine&&group?<Text style={[styles.sender,{color:SENDER_COLORS[hueIndex(row.senderId)]}]}>{sender}</Text>:null}
         {/* The time sits in the bubble's bottom-right corner. An invisible spacer at the end of the text keeps room for it, so a short
             message shares its line with the time and a long one pushes the time onto a line of its own, as in WhatsApp. */}
-        <Text selectable={!removed} style={[styles.body,removed&&styles.removed,{color:removed?t.secondary:t.ink}]}>
-          {removed?'This message was removed':row.body}
-          <Text style={styles.spacer}>{mine?SPACER_MINE:SPACER_THEIRS}</Text>
-        </Text>
-        <View style={styles.meta}>
-            <Text style={[styles.time,{color:t.secondary}]}>{bubbleTime(row.createdAt)}</Text>
-            {mark==='pending'?<Icon name="clock" size={13} color={t.secondary} strokeWidth={2}/>
-              :mark?<Icon name="checks" size={15} color={mark==='read'?(scheme==='dark'?'#53BDEB':'#1E88C9'):t.secondary} strokeWidth={2}/>:null}
-        </View>
+        {hasMedia&&id?<MessageMedia message={row} conversationId={id} token={media.token} renewToken={media.renewToken} onOpen={media.open}
+          opening={media.opening} onRetry={media.retry} onRemove={media.remove}/>:null}
+        {hasMedia?<View style={styles.mediaText} accessible accessibilityLabel={spoken}>{foot}</View>:foot}
       </View>
     </View>;
   };
@@ -298,7 +365,14 @@ export default function ConversationDetails(){
         <Text numberOfLines={1} style={[type.bodyStrong,{color:t.ink}]}>{title}</Text>
         <Text numberOfLines={1} accessibilityLiveRegion="polite" style={[styles.status,{color:typing?t.link:live==='offline'?t.warning:t.secondary}]}>{status}</Text>
       </View>
+      {/* WhatsApp's ⋮: the same pin, archive, block and delete as a long press on the chat in Messages. */}
+      {hasMenu?<Pressable onPress={()=>setMenuOpen(true)} accessibilityRole="button" accessibilityLabel="Chat options" hitSlop={8}
+        style={({pressed})=>[styles.menu,pressed&&{backgroundColor:t.press}]}>
+        <Icon name="more" size={24} color={t.ink} strokeWidth={2.6}/>
+      </Pressable>:null}
     </View>
+    {menuOpen&&menuItem?<ChatActionsSheet item={menuItem} name={title} onClosed={()=>setMenuOpen(false)} onAction={key=>void actFromMenu(key)}/>:null}
+    {id?<ChatMediaModals media={media} conversationId={id} title={title}/>:null}
 
     <KeyboardAvoidingView style={styles.safe} behavior={keyboardBehavior('screen')}>
       <ChatWallpaper/>
@@ -343,6 +417,15 @@ export default function ConversationDetails(){
             {/* Never made read-only while sending: on Android that drops the keyboard after every message. */}
             <TextInput accessibilityLabel="Message" multiline value={draft} onChangeText={change} maxLength={10000} blurOnSubmit={false}
               placeholder="Message" placeholderTextColor={t.tertiary} style={[styles.input,{color:t.ink}]}/>
+            {/* WhatsApp's paperclip and, while nothing is typed, its camera, inside the box. */}
+            <Pressable onPress={media.openAttach} accessibilityRole="button" accessibilityLabel="Attach a document, photo, video or location" hitSlop={4}
+              style={({pressed})=>[styles.pillButton,pressed&&{opacity:.6}]}>
+              <Icon name="clip" size={22} color={t.secondary} strokeWidth={2}/>
+            </Pressable>
+            {!draft?<Pressable onPress={media.openCamera} accessibilityRole="button" accessibilityLabel="Take a photo or video" hitSlop={4}
+              style={({pressed})=>[styles.pillButton,pressed&&{opacity:.6}]}>
+              <Icon name="camera" size={22} color={t.secondary} strokeWidth={2}/>
+            </Pressable>:null}
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={sending||empty}
             accessibilityState={{disabled:sending||empty}} onPress={()=>void send()}
@@ -395,10 +478,17 @@ const styles=StyleSheet.create({
   composer:{paddingHorizontal:8,paddingTop:6,gap:6},
   hint:{alignSelf:'center',fontSize:12.5,lineHeight:16,paddingHorizontal:10,paddingVertical:5,borderRadius:8,overflow:'hidden'},
   inputRow:{flexDirection:'row',alignItems:'flex-end',gap:6},
-  inputPill:{flex:1,borderRadius:24,minHeight:48,justifyContent:'center',paddingHorizontal:16,boxShadow:'0px 1px 1px 0px rgba(0,0,0,0.08)'},
-  input:{fontSize:16,lineHeight:21,maxHeight:126,paddingTop:Platform.OS==='ios'?13:10,paddingBottom:Platform.OS==='ios'?13:10,includeFontPadding:false,textAlignVertical:'center'},
+  // The box holds the text, then the paperclip and camera at its right edge (they stay at the bottom as the text grows).
+  inputPill:{flex:1,flexDirection:'row',alignItems:'flex-end',borderRadius:24,minHeight:48,paddingLeft:16,paddingRight:4,boxShadow:'0px 1px 1px 0px rgba(0,0,0,0.08)'},
+  pillButton:{width:40,height:48,alignItems:'center',justifyContent:'center'},
+  caption:{marginTop:5},
+  mediaFoot:{height:16},
+  // Reaches the bubble's edges with the bubble's own padding, so the time inside it sits in the same corner as in any other bubble.
+  mediaText:{marginHorizontal:-9,paddingHorizontal:9,marginBottom:-6,paddingBottom:6},
+  input:{flex:1,minHeight:48,fontSize:16,lineHeight:21,maxHeight:126,paddingTop:Platform.OS==='ios'?13:10,paddingBottom:Platform.OS==='ios'?13:10,includeFontPadding:false,textAlignVertical:'center'},
   send:{width:48,height:48,borderRadius:24,alignItems:'center',justifyContent:'center'},
   readOnly:{flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:16,paddingTop:12,borderTopWidth:StyleSheet.hairlineWidth},
+  menu:{width:40,height:44,alignItems:'center',justifyContent:'center',borderRadius:20},
   blocked:{gap:8,paddingHorizontal:16,paddingTop:12,borderTopWidth:StyleSheet.hairlineWidth},
   blockedAction:{alignSelf:'flex-start',minHeight:44,justifyContent:'center',paddingHorizontal:14,borderRadius:22},
 });

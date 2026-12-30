@@ -123,3 +123,26 @@ test('a customer is listed in Messages only once someone has written, not when t
   // Empty chats are still watched, so the row appears the moment the first message arrives.
   assert.match(inbox, /const watchIds=rows\.slice\(0,30\)/);
 });
+
+test('messaging any time: a customer chat outside a booking is named by the customer, and vendors can open one from a lead, an enquiry, a quote or any booking', async () => {
+  assert.equal(chatTitle({ type: 'DIRECT', participants: [{ userId: 'c1', role: 'CUSTOMER', name: 'Priya' }, { userId: me, role: 'PROVIDER', name: 'Me' }] }, me), 'Priya');
+  assert.equal(chatTitle({ type: 'DIRECT', participants: [] }, me), 'Customer chat');
+  const { conversationKind } = await import('../services/tab-view.mjs');
+  assert.equal(conversationKind('DIRECT'), 'Customer');
+
+  const client = await read('services/client.ts');
+  assert.match(client, /openDirect: \(target: \{ requestId\?: string; quotationId\?: string; bookingId\?: string \}\) => api\.post<Conversation>\('\/conversations\/direct', target\)\.then\(data\)/);
+  const button = await read('components/MessageCustomerButton.tsx');
+  assert.match(button, /const chat = await chats\.openDirect\(target\);/);
+  assert.match(button, /router\.push\(`\/conversations\/\$\{encodeURIComponent\(chat\.id\)\}` as never\);/);
+  assert.match(button, /if \(opening\.current\) return;/, 'one open at a time');
+  assert.match(await read('app/leads/[id].tsx'), /<MessageCustomerButton target=\{\{ requestId: lead\.requestId \}\} \/>/);
+  assert.match(await read('app/enquiries/[inquiryId].tsx'), /<MessageCustomerButton target=\{\{ requestId: inquiry\.id \}\} \/>/);
+  assert.match(await read('app/quotations/[quotationId].tsx'), /<MessageCustomerButton target=\{\{ quotationId: data\.id \}\} \/>/);
+  const booking = await read('app/bookings/[bookingId].tsx');
+  assert.doesNotMatch(booking, /canMessage/, 'a booking always offers the chat, whatever its state');
+  assert.match(booking, /<View style=\{\{ marginTop: 20 \}\}><Button label="Message the customer"/);
+  const messages = await read('app/(tabs)/messages.tsx');
+  assert.match(messages, /if\(kind==='DIRECT'\)return 'CUSTOMER';/);
+  assert.match(messages, /\['CUSTOMER','Customers'\]/);
+});

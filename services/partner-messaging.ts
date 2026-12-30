@@ -1,4 +1,5 @@
 import { api } from './api';
+import { MAX_CAPTION } from './chat-media.mjs';
 import { isUUID, safeMessageBody, verifyConversations, verifyMessagePage } from './provider-readiness.mjs';
 
 export type ConversationParticipant={
@@ -12,8 +13,14 @@ export type PartnerConversation={
   /** A booking chat with a customer: whether the partner blocked them, or they blocked the partner. */
   blocked?:ChatBlock;
   participants?:ConversationParticipant[];
-  lastMessage?:{id:string;body:string|null;createdAt:string;senderId:string}|null;
+  /** `media`: what the latest message carries (its first file's kind, or its place), so a message without text still has a preview. */
+  lastMessage?:{id:string;body:string|null;createdAt:string;senderId:string;media?:ChatMediaKind|null}|null;
 };
+export type ChatMediaKind='IMAGE'|'VIDEO'|'DOCUMENT'|'LOCATION';
+/** A file in a message, as Keystone describes it (read through the chat's attachment route, never a public link). */
+export type ChatAttachment={mediaId:string;fileName:string;mimeType:string;sizeBytes:number;description?:string|null};
+/** A place shared in a message: where the sender was (CURRENT) or a place they picked (PLACE). Never live. */
+export type ChatLocation={latitude:number;longitude:number;accuracyMeters:number|null;name:string|null;address:string|null;kind:'CURRENT'|'PLACE'};
 export type ChatBlock='BY_ME'|'BY_THEM'|null;
 export type ChatAction='pin'|'unpin'|'archive'|'unarchive'|'block'|'unblock'|'delete';
 export type PartnerConversationDetails=Omit<PartnerConversation,'cursor'|'updatedAt'> & {
@@ -26,6 +33,10 @@ export type PartnerMessage={
   deliveryStatus?:'DELIVERED'|'PENDING'|'WITHDRAWN';
   sender?:{userId:string;name?:string|null;role?:string}|null;
   withdrawnAt?:string|null;moderationHiddenAt?:string|null;
+  /** Photos, videos and documents (none once withdrawn or hidden), and a shared place (null then too). */
+  attachments?:ChatAttachment[];location?:ChatLocation|null;
+  /** The sender's own retry key: lets the phone match a message that came in live with the one it is still sending. */
+  clientMessageId?:string|null;
 };
 export type PartnerMessagePage={messages:PartnerMessage[];nextCursor:string|null};
 const limit=30;
@@ -56,6 +67,28 @@ export const partnerMessaging={
     const {data}=await api.post<PartnerMessage>(`/conversations/${encodeURIComponent(id)}/messages`,{
       body:safeMessageBody(body),clientMessageId,
     });
+    if(!isUUID(data?.id))throw new Error('Keystone did not confirm the message reference. Reload this conversation before retrying.');
+    return data;
+  },
+  /**
+   * One message with up to five files the partner uploaded for this chat (each already scanned), and the caption as its text (may be
+   * empty). The same `clientMessageId` on a retry returns the message already sent instead of posting it twice.
+   */
+  sendAttachments: async(id:string,mediaIds:string[],caption:string,clientMessageId:string)=>{
+    if(!isUUID(id)||!isUUID(clientMessageId))throw new Error('Invalid conversation or retry reference.');
+    if(!mediaIds.length||mediaIds.length>5||mediaIds.some(mediaId=>!isUUID(mediaId)))throw new Error('Choose between one and five files to send.');
+    const body=caption.trim();
+    if(body.length>MAX_CAPTION)throw new Error(`Keep the caption under ${String(MAX_CAPTION).replace(/\B(?=(\d{3})+$)/g,',')} characters.`);
+    const {data}=await api.post<PartnerMessage>(`/conversations/${encodeURIComponent(id)}/messages`,{
+      body,clientMessageId,attachments:mediaIds.map(mediaId=>({mediaId})),
+    });
+    if(!isUUID(data?.id))throw new Error('Keystone did not confirm the message reference. Reload this conversation before retrying.');
+    return data;
+  },
+  /** A place (where the partner is, or one found by searching) as a message of its own: no text, no files. */
+  sendLocation: async(id:string,location:ChatLocation,clientMessageId:string)=>{
+    if(!isUUID(id)||!isUUID(clientMessageId))throw new Error('Invalid conversation or retry reference.');
+    const {data}=await api.post<PartnerMessage>(`/conversations/${encodeURIComponent(id)}/messages`,{body:'',clientMessageId,location});
     if(!isUUID(data?.id))throw new Error('Keystone did not confirm the message reference. Reload this conversation before retrying.');
     return data;
   },

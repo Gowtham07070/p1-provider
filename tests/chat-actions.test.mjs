@@ -129,3 +129,31 @@ test('the chat screen keeps what came in while it loaded, and drops only cached 
   assert.match(chat, /const keep=\(m:PartnerMessage\)=>inPage\.has\(m\.id\)\|\|!known\.has\(m\.id\);/);
   assert.ok(chat.indexOf('itemsRef.current=items;') < chat.indexOf('if(error&&!conversation)return'));
 });
+
+test('the chat header has WhatsApp\'s three-dot menu with the same actions; Messages shows them as it comes back into view', async () => {
+  const [chat, inbox, cache, sheet] = await Promise.all(['app/conversations/[id].tsx', 'app/(tabs)/messages.tsx', 'services/chat-cache.ts', 'components/ChatActionsSheet.tsx'].map(read));
+  assert.match(chat, /\{hasMenu\?<Pressable onPress=\{\(\)=>setMenuOpen\(true\)\} accessibilityRole="button" accessibilityLabel="Chat options"/);
+  assert.match(chat, /<Icon name="more"/);
+  assert.match(chat, /const menuItem=conversation&&conversation\.access==='participant'&&conversation\.id===id\?conversation:null;/);
+  assert.match(chat, /chatCache\.noteAction\(owner,id,key,result\.blocked\?\?null\);/);
+  // One action at a time; back to Messages only from this chat; an older details read cannot undo the action; unarchive is shown.
+  assert.match(chat, /if\(!id\|\|!owner\|\|acting\.current\)return;/);
+  assert.match(chat, /if\(inFront\.current&&shownFor\.current===`\$\{id\}\|\$\{owner\}`\)/);
+  assert.match(chat, /acted\.current!==actedBefore&&current\?\{\.\.\.details,pinned:current\.pinned,archived:current\.archived,blocked:current\.blocked\}:details/);
+  assert.match(chat, /if\(key==='archive'\|\|key==='unarchive'\)setConversation\(current=>current\?\{\.\.\.current,archived:key==='archive'/);
+  assert.match(chat, /onAccessRevoked:\(\)=>\{setItems\(\[\]\);setConversation\(undefined\);setMenuOpen\(false\);/);
+  // Messages takes noted actions as its own, for every read that set off before them; unarchive is left to the next read.
+  assert.match(inbox, /chatCache\.takeActions\(owner\)\.filter\(note=>note\.key!=='unarchive'\)/);
+  assert.match(inbox, /localChanges\.current\.set\(note\.id,\{key:note\.key,at:note\.at,when:note\.at\}\)/);
+  assert.ok(chat.indexOf('const [menuOpen,setMenuOpen]=useState(false);') < chat.indexOf('if(error&&!conversation)return'));
+  assert.match(inbox, /const noted=takeNoted\(owner\);/);
+  assert.match(cache, /noteAction\(userId: string, id: string, key: ChatAction/);
+  assert.match(cache, /takeActions\(userId: string\)/);
+  assert.match(sheet, /item:Pick<PartnerConversation,'id'\|'type'>/);
+});
+
+test('a customer chat outside any booking can be blocked like a booking chat; team chats cannot', () => {
+  assert.deepEqual(chatActions({ id: 'd1', type: 'DIRECT', updatedAt: '2026-12-30T10:00:00Z' }, 'Priya').map(a => a.key), ['pin', 'archive', 'block', 'delete']);
+  assert.deepEqual(chatActions({ id: 'd1', type: 'DIRECT', blocked: 'BY_ME' }, 'Priya').map(a => a.key), ['pin', 'archive', 'unblock', 'delete']);
+  assert.equal(chatActions({ id: 'e1', type: 'EVENT_COORDINATION' }).some(a => a.key === 'block'), false);
+});

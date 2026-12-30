@@ -150,7 +150,6 @@ export default function BookingDetail() {
   const agreement = data.agreementSnapshot;
   const total = bookingTotal(data);
   const advance = bookingAdvance(data);
-  const canMessage = !['CANCELLED', 'EXPIRED'].includes(data.status) && !answer;
   const done = completionPanel(data, completion, new Date(), completionLoadError);
   const next = answer ? `The customer asked to book you. Answer${by ? ` by ${by}` : ' soon'}, or the request lapses.`
     : data.status === 'AWAITING_PAYMENT' ? 'You accepted. The booking is confirmed once the customer pays the advance. No payment is recorded yet.'
@@ -218,7 +217,9 @@ export default function BookingDetail() {
         {done?.action === 'retry' ? <View style={{ marginTop: 12 }}><Button label={done.actionLabel ?? 'Try again'} variant="secondary" onPress={refresh}
           accessibilityHint="Checks again whether this booking is marked done." /></View> : null}
       </> : null}
-      {canMessage ? <View style={{ marginTop: 20 }}><Button label="Message the customer" variant="secondary" icon="chat" onPress={() => void message()} busy={busy} disabled={busy} /></View> : null}
+      {/* Any time, as on the customer's side: before answering a booking request too. A booking that never went ahead opens the direct chat
+          with its customer (Keystone answers that instead of a booking chat). */}
+      <View style={{ marginTop: 20 }}><Button label="Message the customer" variant="secondary" icon="chat" onPress={() => void message()} busy={busy} disabled={busy} /></View>
       {doneSheet ? <MarkDoneSheet note={doneNote} onNote={setDoneNote} onClosed={() => setDoneSheet(false)} onSend={() => void reportDone(doneNote)} /> : null}
     </Screen>
   );

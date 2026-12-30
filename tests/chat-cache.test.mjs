@@ -19,7 +19,7 @@ test('chats open instantly from the cache and refresh behind, like WhatsApp', as
   assert.match(cache, /Promise\.all\(\[partnerMessaging\.get\(id\), partnerMessaging\.messages\(id\)\]\)/);
   assert.doesNotMatch(cache, /markRead/);
   // One account only, in memory only, emptied at sign-out.
-  assert.match(cache, /if \(owner !== userId\) \{ owner = userId; list = undefined; threads\.clear\(\); inFlight\.clear\(\); \}/);
+  assert.match(cache, /if \(owner !== userId\) \{ owner = userId; list = undefined; threads\.clear\(\); inFlight\.clear\(\); noted = \[\]; \}/);
   assert.doesNotMatch(cache, /SecureStore|AsyncStorage|expo-file-system/);
   assert.equal(auth.match(/chatCache\.clear\(\);/g)?.length, 3);
 });

@@ -6,8 +6,11 @@ import { Directory, File, Paths } from 'expo-file-system';
  * the phone after sign-out and across account switches.
  */
 
-/** The folders the document picker and the photo picker copy into. */
-const PICKER_FOLDERS = ['DocumentPicker', 'ImagePicker'];
+/**
+ * The folders the document picker and the photo picker (and the camera) copy into, where chat photos made ready for sending are saved,
+ * and where chat documents and videos opened on the phone are downloaded.
+ */
+const PICKER_FOLDERS = ['DocumentPicker', 'ImagePicker', 'ImageManipulator', 'ChatFiles'];
 
 /** Deletes one picked file's copy. Never throws: a copy that cannot be removed now is removed at sign-out. */
 export function discardPickedFile(uri: string | null | undefined): void {

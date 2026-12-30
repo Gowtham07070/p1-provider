@@ -54,6 +54,8 @@ export const ICON_PATHS = {
   doc: 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h4',
   receipt: 'M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21zM9 8h6M9 12h6M9 16h3.5',
   dots: 'M5 12h.01M12 12h.01M19 12h.01',
+  // The same three dots, upright: WhatsApp's ⋮ menu in a chat's header.
+  more: 'M12 5h.01M12 12h.01M12 19h.01',
   logout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',
   eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   mail: 'M3 6h18v12H3zM3 7l9 6.5L21 7',
@@ -70,5 +72,8 @@ export const ICON_PATHS = {
   archive: 'M3 4h18v4H3zM5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6',
   block: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM5.6 5.6l12.8 12.8',
+  // Chat media: a play triangle (drawn filled on a video tile) and a video camera.
+  play: 'M8 5.5v13l10.5-6.5z',
+  video: 'M3 7h12v10H3zM15 10.5l6-3.5v10l-6-3.5z',
 } as const;
 export type IconName = keyof typeof ICON_PATHS;

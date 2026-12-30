@@ -6,9 +6,10 @@ import { Loading } from '@/components/common/UI';
 import { useAuth } from '@/providers/AuthProvider';
 import { friendlyError, normalizeApiError } from '@/services/api';
 import { leads } from '@/services/client';
+import { MessageCustomerButton } from '@/components/MessageCustomerButton';
 import { LEAD_DECLINE_REASONS, declineReasonText } from '@/services/booking-view.mjs';
 import { inviteCache } from '@/services/invite-cache';
-import { deadline, eventServices, inviteBudget, inviteGuests, inviteStatus, inviteTitle, inviteWhen, isOpenInvite, timeLeft } from '@/services/lead-invitation-view.mjs';
+import { deadline, eventServices, inviteBudget, inviteGuests, invitePriority, inviteStatus, inviteTitle, inviteWhen, isOpenInvite, timeLeft } from '@/services/lead-invitation-view.mjs';
 import type { LeadInvitation } from '@/services/types';
 import { Banner, Button, Cell, Field, Group, Screen, SectionHeading, StateView, Tag, categoryIcon, type, useTokens, LoadError } from '@/ui';
 
@@ -104,6 +105,7 @@ export default function LeadInvitationDetail() {
   const when = inviteWhen(snapshot);
   const guests = inviteGuests(snapshot);
   const budget = inviteBudget(snapshot);
+  const priority = invitePriority(lead);
   const need = typeof snapshot.requirements === 'string' ? snapshot.requirements.trim() : '';
   // A whole event offered to event managers: every service, so one manager can quote for all of it.
   const services = eventServices(snapshot);
@@ -159,6 +161,9 @@ export default function LeadInvitationDetail() {
         </Banner>
       )}
 
+      {/* The customer marked it Priority with a boost, to hear back sooner. */}
+      {priority ? <View style={{ marginTop: 12 }}><Banner tone="warn" icon="star" title={priority}>The customer marked this request Priority to hear back sooner.</Banner></View> : null}
+
       <SectionHeading title="The event" />
       <Group>
         <Cell icon="calendar" title={when.date || 'Date not given'} sub={when.time || undefined} />
@@ -181,6 +186,9 @@ export default function LeadInvitationDetail() {
           <Group><Text style={[type.body, styles.need, { color: t.ink }]}>{need}</Text></Group>
         </>
       ) : null}
+
+      {/* Any time, open or closed: the vendor's one chat with this customer. */}
+      {!compose ? <MessageCustomerButton target={{ requestId: lead.requestId }} /> : null}
 
       {open && compose ? (
         <>

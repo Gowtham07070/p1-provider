@@ -45,7 +45,16 @@ export default function PartnerMessages(){
   /** The actions taken here, by chat, so a reload that set off before one cannot undo it on screen (see withLocalChanges). */
   const localChanges=useRef(new Map<string,{key:ChatAction;at:number;when?:number}>());
   /** A reload's rows as they should show: the actions taken since it set off applied again, pinned chats first. */
-  const shape=(fetched:PartnerConversation[],startedAt:number)=>orderChats(withLocalChanges(fetched,localChanges.current,startedAt));
+  /**
+   * Actions taken inside a chat (its ⋮ menu), handed over by the chat cache, count as this screen's own: every read that set off before one
+   * applies it again. Unarchiving is left to the next read (it brings a chat back here, never takes one away).
+   */
+  const takeNoted=(owner:string)=>{
+    const noted=chatCache.takeActions(owner).filter(note=>note.key!=='unarchive');
+    for(const note of noted)localChanges.current.set(note.id,{key:note.key,at:note.at,when:note.at});
+    return noted;
+  };
+  const shape=(fetched:PartnerConversation[],startedAt:number)=>{if(activeOwner.current)takeNoted(activeOwner.current);return orderChats(withLocalChanges(fetched,localChanges.current,startedAt))};
   // Every list read (and archived count) is numbered; a response is shown only if no later-numbered one has been shown already (a failed later read does not hold
   // back an earlier good one, and a slow earlier one cannot overwrite a later one).
   const listSeq=useRef(0),appliedSeq=useRef(0),archivedSeq=useRef(0),archivedApplied=useRef(0);
@@ -63,6 +72,9 @@ export default function PartnerMessages(){
     const startedAt=Date.now(),seq=++listSeq.current;
     setBusy(true);setError('');setMoreError('');setMoreBusy(false);cursor.current=null;setHasMore(false);
     if(!owner){setRows([]);setBusy(false);return()=>abort.abort()}
+    // Actions taken inside a chat (its ⋮ menu) show at once, before this read answers.
+    const noted=takeNoted(owner);
+    if(noted.length)setRows(current=>orderChats(noted.reduce((rows,note)=>applyChatAction(rows,note.id,note.key,new Date(note.at)).map(row=>row.id===note.id&&note.key==='unblock'?{...row,blocked:note.blocked}:row),current)));
     countArchived(owner,abort.signal);
     void partnerMessaging.list(undefined,abort.signal).then(result=>{
       if(abort.signal.aborted||activeOwner.current!==owner||seq<=appliedSeq.current)return;
@@ -187,7 +199,7 @@ export default function PartnerMessages(){
           </Pressable>
         </Group></View>:null);
   const totalUnread=useMemo(()=>rows.reduce((sum,item)=>sum+Math.max(item.unreadCount||0,0),0),[rows]);
-  const counts=useMemo(()=>({ALL:visible.length,UNREAD:visible.filter(r=>(r.unreadCount||0)>0).length,BOOKING:visible.filter(r=>chatGroup(r.type)==='BOOKING').length,
+  const counts=useMemo(()=>({ALL:visible.length,UNREAD:visible.filter(r=>(r.unreadCount||0)>0).length,CUSTOMER:visible.filter(r=>chatGroup(r.type)==='CUSTOMER').length,BOOKING:visible.filter(r=>chatGroup(r.type)==='BOOKING').length,
     EVENT:visible.filter(r=>chatGroup(r.type)==='EVENT').length,SUPPORT:visible.filter(r=>chatGroup(r.type)==='SUPPORT').length}),[visible]);
   const shown=useMemo(()=>{
     const q=search.trim().toLowerCase();
@@ -255,12 +267,14 @@ export default function PartnerMessages(){
   </Screen>;
 }
 
-type ChatFilter='ALL'|'UNREAD'|'BOOKING'|'EVENT'|'SUPPORT';
-const CHAT_FILTERS:readonly [ChatFilter,string][]=[['ALL','All'],['UNREAD','Unread'],['BOOKING','Bookings'],['EVENT','Events'],['SUPPORT','Support']];
+type ChatFilter='ALL'|'UNREAD'|'CUSTOMER'|'BOOKING'|'EVENT'|'SUPPORT';
+const CHAT_FILTERS:readonly [ChatFilter,string][]=[['ALL','All'],['UNREAD','Unread'],['CUSTOMER','Customers'],['BOOKING','Bookings'],['EVENT','Events'],['SUPPORT','Support']];
 /** Which filter a chat falls under. */
 function chatGroup(type?:string|null):Exclude<ChatFilter,'ALL'|'UNREAD'>|'OTHER'{
   const kind=String(type??'').toUpperCase();
   if(kind==='BOOKING_DIRECT')return 'BOOKING';
+  // A customer's chat outside any booking (they or you wrote first, before or after a booking).
+  if(kind==='DIRECT')return 'CUSTOMER';
   if(kind==='EVENT_COORDINATION'||kind==='SHARED_EVENT')return 'EVENT';
   if(kind==='CUSTOMER_SUPPORT'||kind==='CUSTOMER_ADMIN'||kind==='DISPUTE')return 'SUPPORT';
   return 'OTHER';

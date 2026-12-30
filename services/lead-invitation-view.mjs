@@ -105,3 +105,13 @@ export function sortInvites(items, _open) {
   const at = item => Date.parse(item?.createdAt ?? '') || Date.parse(item?.expiresAt ?? '') || 0;
   return [...(items ?? [])].sort((a, b) => at(b) - at(a));
 }
+
+/**
+ * "Priority · ₹1,000" when the customer marked the request Priority with a boost (the amount, in rupees with Indian grouping), else ''.
+ * Keystone sends it with every lead, read when the lead is read, so a boost added after the invitation shows too.
+ */
+export function invitePriority(invite) {
+  const paise = Number(invite?.boostPaise);
+  if (!Number.isFinite(paise) || paise <= 0) return '';
+  return `Priority · ₹${Math.round(paise / 100).toLocaleString('en-IN')}`;
+}

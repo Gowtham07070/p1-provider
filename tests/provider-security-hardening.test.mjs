@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { resolveApiBaseUrl } from '../services/api-url.ts';
 
@@ -37,10 +37,31 @@ test('picked document copies are removed after upload and when the session ends'
 test('the shipped manifest forbids cleartext and drops permissions the app does not use', async () => {
   const manifest = await read('android/app/src/main/AndroidManifest.xml');
   assert.match(manifest, /<application [^>]*android:usesCleartextTraffic="false"/);
-  for (const perm of ['SYSTEM_ALERT_WINDOW', 'USE_BIOMETRIC', 'USE_FINGERPRINT', 'CAMERA'])
+  for (const perm of ['SYSTEM_ALERT_WINDOW', 'USE_BIOMETRIC', 'USE_FINGERPRINT'])
     assert.match(manifest, new RegExp(`android\\.permission\\.${perm}" tools:node="remove"`));
   const debug = await read('android/app/src/debug/AndroidManifest.xml');
   assert.match(debug, /usesCleartextTraffic="true"[^>]*tools:replace="android:usesCleartextTraffic"/);
+});
+
+test('the camera and microphone are kept for photos and videos sent in chats, and asked for only when the camera opens', async () => {
+  const [manifest, app] = await Promise.all([read('android/app/src/main/AndroidManifest.xml'), read('app.json')]);
+  for (const perm of ['CAMERA', 'RECORD_AUDIO']) {
+    assert.match(manifest, new RegExp(`<uses-permission android:name="android\\.permission\\.${perm}"/>`));
+    assert.doesNotMatch(manifest, new RegExp(`android\\.permission\\.${perm}" tools:node="remove"`));
+  }
+  const expo = JSON.parse(app).expo;
+  assert.ok(!expo.android.blockedPermissions.includes('android.permission.CAMERA'));
+  assert.ok(!expo.android.blockedPermissions.includes('android.permission.RECORD_AUDIO'));
+  const picker = expo.plugins.find(plugin => Array.isArray(plugin) && plugin[0] === 'expo-image-picker')[1];
+  for (const key of ['photosPermission', 'cameraPermission', 'microphonePermission']) assert.match(picker[key], /in a chat/, key);
+  const location = expo.plugins.find(plugin => Array.isArray(plugin) && plugin[0] === 'expo-location')[1];
+  assert.match(location.locationWhenInUsePermission, /share a location in a chat/);
+});
+
+test('the app draws no map, so it carries no Google Maps key or key plumbing', async () => {
+  const [manifest, gradle, app] = await Promise.all([read('android/app/src/main/AndroidManifest.xml'), read('android/app/build.gradle'), read('app.json')]);
+  assert.doesNotMatch(manifest + gradle + app, /geo\.API_KEY|googleMapsApiKey|GOOGLE_MAPS_API_KEY|googleMaps|AIza[0-9A-Za-z_-]{20,}/);
+  await assert.rejects(access(new URL('../app.config.ts', import.meta.url)), { code: 'ENOENT' });
 });
 
 test('release builds are never signed with the public debug key outside EAS', async () => {

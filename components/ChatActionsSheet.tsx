@@ -8,7 +8,7 @@ import { BottomSheet, Icon, type, useTokens } from '@/ui';
  * Block and delete are asked about first (what they do, and that the booking and Keystone's record stay); the others act at once.
  * `onAction` gets the chosen action once the sheet has gone (and, for block and delete, once the partner has confirmed).
  */
-export function ChatActionsSheet({item,name,onClosed,onAction}:{item:PartnerConversation;name:string;onClosed:()=>void;onAction:(key:ChatAction)=>void}){
+export function ChatActionsSheet({item,name,onClosed,onAction}:{item:Pick<PartnerConversation,'id'|'type'>&Partial<Pick<PartnerConversation,'pinned'|'archived'|'blocked'>>;name:string;onClosed:()=>void;onAction:(key:ChatAction)=>void}){
   const t=useTokens();
   const actions=chatActions(item,name);
   const choose=(key:ChatAction)=>{

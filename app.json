@@ -14,7 +14,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Keystone Partner uses your location only when you choose to set your business location. Coordinates are uploaded only after you tap Save."
+          "locationWhenInUsePermission": "Keystone Partner uses your location only when you choose to set your business location or to share a location in a chat. Coordinates are sent only after you tap Save or Send."
         }
       ],
       [
@@ -33,11 +33,13 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Keystone Partner opens your photos only when you choose portfolio photos to upload.",
-          "cameraPermission": false,
-          "microphonePermission": false
+          "photosPermission": "Keystone Partner opens your photos only when you choose portfolio photos to upload or a photo or video to send in a chat.",
+          "cameraPermission": "Keystone Partner uses the camera only when you choose to take a photo or video to send in a chat.",
+          "microphonePermission": "Keystone Partner uses the microphone only for the sound of a video you choose to record and send in a chat."
         }
-      ]
+      ],
+      "expo-video",
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true
@@ -50,7 +52,6 @@
         "backgroundColor": "#147A7E"
       },
       "blockedPermissions": [
-        "android.permission.CAMERA",
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.USE_BIOMETRIC",
         "android.permission.USE_FINGERPRINT"

@@ -5,7 +5,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { friendlyError } from '@/services/api';
 import { leads } from '@/services/client';
 import { inviteCache } from '@/services/invite-cache';
-import { inviteBudget, inviteGuests, inviteStatus, inviteTitle, inviteWhen, inviteWhere, isOpenInvite, sortInvites, timeLeft } from '@/services/lead-invitation-view.mjs';
+import { inviteBudget, inviteGuests, invitePriority, inviteStatus, inviteTitle, inviteWhen, inviteWhere, isOpenInvite, sortInvites, timeLeft } from '@/services/lead-invitation-view.mjs';
 import type { LeadInvitation } from '@/services/types';
 import { Banner, Group, Icon, Loadable, Screen, Segmented, Skeleton, StateView, Tag, categoryIcon, type, useTokens, LoadError } from '@/ui';
 import { selectionTick } from '@/ui/haptics';
@@ -153,9 +153,11 @@ function InviteRow({ item, now }: { item: LeadInvitation; now: number }) {
   const where = inviteWhere(snapshot);
   const details = [inviteGuests(snapshot), inviteBudget(snapshot)].filter(Boolean).join(' · ');
   const urgent = open && left.tone === 'bad';
+  // The customer marked it Priority (a boost): said beside its status, and first to screen readers.
+  const priority = invitePriority(item);
   return (
     <Pressable onPress={() => router.push(`/leads/${item.id}` as never)} accessibilityRole="button"
-      accessibilityLabel={[title, label, open ? left.label : null, date, where].filter(Boolean).join(', ')}>
+      accessibilityLabel={[priority, title, label, open ? left.label : null, date, where].filter(Boolean).join(', ')}>
       {({ pressed }) => (
         <View style={[styles.row, pressed && { backgroundColor: t.press }]}>
           <View style={[styles.icon, { backgroundColor: urgent ? t.dangerBg : open ? t.tint : t.subtle }]}>
@@ -168,7 +170,7 @@ function InviteRow({ item, now }: { item: LeadInvitation; now: number }) {
             </View>
             {date || where ? <Text numberOfLines={1} style={[type.sub, { color: t.secondary, marginTop: 3 }]}>{[date, where].filter(Boolean).join(' · ')}</Text> : null}
             {details ? <Text numberOfLines={1} style={[type.sub, { color: t.tertiary, marginTop: 1 }]}>{details}</Text> : null}
-            <View style={styles.tag}><Tag label={label} tone={tone} /></View>
+            <View style={styles.tag}><Tag label={label} tone={tone} />{priority ? <Tag icon="star" label={priority} tone="warn" /> : null}</View>
           </View>
           <Icon name="chev" size={18} color={t.tertiary} strokeWidth={2.2} />
         </View>
@@ -183,5 +185,5 @@ const styles = StyleSheet.create({
   body: { flex: 1, minWidth: 0 },
   top: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   title: { flex: 1, minWidth: 0 },
-  tag: { flexDirection: 'row', marginTop: 8 },
+  tag: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
 });

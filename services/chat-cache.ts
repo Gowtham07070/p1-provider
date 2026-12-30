@@ -1,4 +1,4 @@
-import { partnerMessaging, type PartnerConversation, type PartnerConversationDetails, type PartnerMessage } from './partner-messaging';
+import { partnerMessaging, type ChatAction, type ChatBlock, type PartnerConversation, type PartnerConversationDetails, type PartnerMessage } from './partner-messaging';
 
 /**
  * Chats this session has already seen, so opening one is instant, like WhatsApp: the chat list, and each chat's details and latest
@@ -18,9 +18,11 @@ let list: PartnerConversation[] | undefined;
 const threads = new Map<string, CachedThread>();
 /** Chats being read ahead, each with its own token: a read-ahead whose token is gone (forget) keeps nothing. */
 const inFlight = new Map<string, object>();
+/** Chat actions taken inside a chat (its ⋮ menu) and confirmed by Keystone, for Messages to show as soon as it comes back into view. */
+let noted: Array<{ id: string; key: ChatAction; blocked: ChatBlock; at: number }> = [];
 
 function session(userId: string) {
-  if (owner !== userId) { owner = userId; list = undefined; threads.clear(); inFlight.clear(); }
+  if (owner !== userId) { owner = userId; list = undefined; threads.clear(); inFlight.clear(); noted = []; }
 }
 
 /** Newest first, one row per message (a later copy of the same message wins). */
@@ -85,5 +87,17 @@ export const chatCache = {
     };
     void Promise.all([next(), next(), next()]);
   },
-  clear() { owner = null; list = undefined; threads.clear(); inFlight.clear(); },
+  /** A chat action taken inside the chat, once Keystone confirmed it. A deleted chat's kept messages go at once. */
+  noteAction(userId: string, id: string, key: ChatAction, blocked: ChatBlock = null) {
+    session(userId);
+    if (key === 'delete') { threads.delete(id); inFlight.delete(id); }
+    noted.push({ id, key, blocked, at: Date.now() });
+  },
+  /** The actions noted since Messages last looked, oldest first; each is handed over once. */
+  takeActions(userId: string) {
+    session(userId);
+    const out = noted; noted = [];
+    return out;
+  },
+  clear() { owner = null; list = undefined; threads.clear(); inFlight.clear(); noted = []; },
 };

@@ -20,7 +20,7 @@ export function chatTitle(conversation, meId) {
   const names = otherNames(conversation, meId);
   if (names.length === 1) return names[0];
   if (names.length > 1) return `${names[0]} and ${names.length - 1} more`;
-  return type === 'BOOKING_DIRECT' ? 'Booking chat' : 'Keystone chat';
+  return type === 'BOOKING_DIRECT' ? 'Booking chat' : type === 'DIRECT' ? 'Customer chat' : 'Keystone chat';
 }
 
 /** Up to two initials for an avatar ("Meera Iyer" → "MI"); empty when there is no name. */
@@ -45,13 +45,17 @@ export function hasConversation(conversation) {
   return Boolean(conversation?.lastMessage) || (conversation?.unreadCount ?? 0) > 0;
 }
 
-/** The preview line under a chat: "You: …" for my own last message; one line, trimmed. */
+/** What a last message without text says in the preview, by what it carries (Keystone's `lastMessage.media`). */
+export const MEDIA_PREVIEW = Object.freeze({ IMAGE: '📷 Photo', VIDEO: '🎥 Video', DOCUMENT: '📄 Document', LOCATION: '📍 Location' });
+
+/** The preview line under a chat: "You: …" for my own last message; one line, trimmed. A photo, video, document or place sent without text says so. */
 export function previewText(conversation, meId) {
   const last = conversation?.lastMessage;
   const body = typeof last?.body === 'string' ? last.body.replace(/\s+/g, ' ').trim() : '';
   if (!last) return 'No messages yet';
-  if (!body) return 'Message unavailable';
-  return last.senderId && last.senderId === meId ? `You: ${body}` : body;
+  const shown = body || MEDIA_PREVIEW[last.media] || '';
+  if (!shown) return 'Message unavailable';
+  return last.senderId && last.senderId === meId ? `You: ${shown}` : shown;
 }
 
 const startOfDay = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();

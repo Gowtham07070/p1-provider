@@ -4,14 +4,14 @@
 /** Chats a partner can pin to the top of Messages (the server's limit). */
 export const MAX_PINNED = 3;
 
-/** What can be done to a chat, in the order the sheet lists them. Only a booking chat with a customer can be blocked; an archived chat is unarchived before it can be pinned. */
+/** What can be done to a chat, in the order the sheet lists them. Only a chat with a customer (a booking chat, or one outside any booking) can be blocked; an archived chat is unarchived before it can be pinned. */
 export function chatActions(item, name = '') {
   if (!item?.id) return [];
   const who = String(name || '').trim() || 'this customer';
   const actions = [];
   if (!item.archived) actions.push(item.pinned ? { key: 'unpin', label: 'Unpin chat', icon: 'tack' } : { key: 'pin', label: 'Pin chat', icon: 'tack' });
   actions.push(item.archived ? { key: 'unarchive', label: 'Unarchive chat', icon: 'archive' } : { key: 'archive', label: 'Archive chat', icon: 'archive' });
-  if (String(item.type ?? '').toUpperCase() === 'BOOKING_DIRECT') {
+  if (['BOOKING_DIRECT', 'DIRECT'].includes(String(item.type ?? '').toUpperCase())) {
     actions.push(item.blocked === 'BY_ME' ? { key: 'unblock', label: `Unblock ${who}`, icon: 'block' } : { key: 'block', label: `Block ${who}`, icon: 'block', destructive: true });
   }
   actions.push({ key: 'delete', label: 'Delete chat', icon: 'trash', destructive: true });
