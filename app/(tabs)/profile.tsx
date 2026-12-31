@@ -64,9 +64,12 @@ export default function Profile() {
   }, [user?.id]));
   const [statusLabel, statusTone] = businessStatus({ live: snapshot?.live, records: snapshot?.records });
   const progress = snapshot?.progress;
+  // "Sign out" ends this phone's session only; "Sign out everywhere" ends every session of the account. On Android the three buttons are
+  // neutral, negative and positive, so "Sign out" stays the main, right-hand action.
   const signOutPrompt = () => Alert.alert('Sign out?', 'You will need your email and password to sign in again.', [
+    { text: 'Sign out everywhere', onPress: () => void signOut({ everywhere: true }).catch(() => Alert.alert('Couldn’t sign out everywhere', 'Check your connection and try again.')) },
     { text: 'Cancel', style: 'cancel' },
-    { text: 'Sign out', style: 'destructive', onPress: () => void signOut() },
+    { text: 'Sign out', style: 'destructive', onPress: () => void signOut().catch(() => undefined) },
   ]);
 
   return (

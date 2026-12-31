@@ -30,8 +30,28 @@ test('a refresh that started before sign-out or an account switch cannot write i
 test('picked document copies are removed after upload and when the session ends', async () => {
   const [auth, media] = await Promise.all([read('providers/AuthProvider.tsx'), read('services/provider-media.ts')]);
   assert.match(auth, /onSessionExpired\(\(\) => \{[^}]*clearPickedFiles\(\)/);
-  assert.match(auth, /signOut: async \(\) => \{[\s\S]*finally \{[^}]*clearPickedFiles\(\)/);
+  assert.match(auth, /signOut: async \(\{ everywhere = false \}: \{ everywhere\?: boolean \} = \{\}\) => \{[\s\S]*finally \{[^}]*clearPickedFiles\(\)/);
   assert.match(media, /discardPickedFile\(file\.uri\);\n  return received;/);
+});
+
+test('Sign out ends this phone only; "Sign out everywhere" is a second button in the same dialog and keeps the phone signed in if it fails', async () => {
+  const [auth, profile] = await Promise.all([read('providers/AuthProvider.tsx'), read('app/(tabs)/profile.tsx')]);
+  const signOut = auth.slice(auth.indexOf('signOut: async ('), auth.indexOf('}}>{children}'));
+  // Keystone finds the session from the access token: the body carries only the choice, never a refresh or push token (a retried 401
+  // resends the same body, and a rotated token in it would point at the wrong row).
+  assert.deepEqual(signOut.match(/api\.post\('\/auth\/logout'[^)]*\)/g), ["api.post('/auth/logout', { everywhere: true })", "api.post('/auth/logout')"]);
+  assert.doesNotMatch(signOut, /refreshToken|\btoken:/);
+  // A failed everywhere call rethrows while the phone still has its session, before anything is cleared; plain Sign out always clears.
+  assert.ok(signOut.indexOf('throw error;') < signOut.indexOf('finally {'));
+  assert.match(auth, /signOut: \(options\?: \{ everywhere\?: boolean \}\) => Promise<void>;/);
+
+  const prompt = /const signOutPrompt = \(\) => Alert\.alert\('Sign out\?', 'You will need your email and password to sign in again\.', \[\n([\s\S]*?)\n  \]\);/.exec(profile)?.[1] ?? '';
+  assert.deepEqual([...prompt.matchAll(/\{ text: '([^']+)'/g)].map(match => match[1]), ['Sign out everywhere', 'Cancel', 'Sign out']);
+  assert.match(prompt, /\{ text: 'Sign out everywhere', onPress: \(\) => void signOut\(\{ everywhere: true \}\)\.catch\(\(\) => Alert\.alert\('Couldn’t sign out everywhere', 'Check your connection and try again\.'\)\) \}/);
+  assert.match(prompt, /\{ text: 'Sign out', style: 'destructive', onPress: \(\) => void signOut\(\)\.catch\(\(\) => undefined\) \}/);
+  // No other control: the everywhere choice exists only inside that dialog.
+  assert.equal(profile.match(/signOut\(\{ everywhere: true \}\)/g)?.length, 1);
+  assert.equal(profile.match(/onPress=\{signOutPrompt\}/g)?.length, 1);
 });
 
 test('the shipped manifest forbids cleartext and drops permissions the app does not use', async () => {

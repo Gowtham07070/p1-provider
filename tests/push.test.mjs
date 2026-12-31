@@ -55,8 +55,10 @@ test('the phone registers its native Firebase token (Keystone sends through Fire
 test('push is connected at the root, signing out takes the phone back first, and a tap opens what it is about', async () => {
   const [layout, auth, bridge, opener] = await Promise.all(['app/_layout.tsx', 'providers/AuthProvider.tsx', 'components/PushBridge.tsx', 'services/open-notification.ts'].map(read));
   assert.match(layout, /<\/Stack><\/OfflineBar><PushBridge\/>/);
-  // Unregister needs the session, so it runs before logout; the live count closes in every case.
-  assert.match(auth, /signOut: async \(\) => \{ try \{ await unregisterFromPush\(\); await api\.post\('\/auth\/logout'\); \} finally \{ disconnectNotificationLive\(\);/);
+  // Signing out everywhere asks Keystone first, while still signed in, and only then forgets this phone's push (Keystone ended every
+  // phone's push, and the session can no longer ask it to). Signing out this phone unregisters first, as that needs the session; the live
+  // count closes in every case.
+  assert.match(auth, /signOut: async \(\{ everywhere = false \}: \{ everywhere\?: boolean \} = \{\}\) => \{\n\s+if \(everywhere\) \{\n(?:\s*\/\/[^\n]*\n)*\s+try \{ await api\.post\('\/auth\/logout', \{ everywhere: true \}\); \}\n\s+catch \(error\) \{ if \(await accessToken\(\)\) throw error; \}\n(?:\s*\/\/[^\n]*\n)*\s+forgetPushRegistration\(\);\n\s+\}\n(?:\s*\/\/[^\n]*\n)*\s+try \{ if \(!everywhere\) \{ await unregisterFromPush\(\); await api\.post\('\/auth\/logout'\); \} \} finally \{ disconnectNotificationLive\(\);/);
   assert.match(auth, /onSessionExpired\(\(\) => \{ forgetPushRegistration\(\); disconnectNotificationLive\(\);/);
   assert.match(bridge, /open\(Notifications\.getLastNotificationResponse\(\)\);/);
   assert.match(bridge, /if \(signedInRef\.current\) go\(tapped\);\n[^\n]*\n\s+else if \(!readyRef\.current\) pending\.current = tapped;/);

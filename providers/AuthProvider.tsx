@@ -3,7 +3,7 @@ import { Image } from 'expo-image';
 import * as SecureStore from 'expo-secure-store';
 import { clearPickedFiles } from '@/services/picked-files';
 import { chatOutgoing } from '@/services/chat-outgoing';
-import { api, ApiError, clearTokens, onSessionExpired, saveTokens } from '@/services/api';
+import { accessToken, api, ApiError, clearTokens, onSessionExpired, saveTokens } from '@/services/api';
 import { disconnectEventRealtime, setEventRealtimeSession } from '@/realtime/events';
 import { disconnectConversations } from '@/realtime/conversations';
 import { eventCache } from '@/services/event-cache';
@@ -36,7 +36,11 @@ type Auth = {
   requestEmailCode: (email: string) => Promise<void>;
   /** Reads the signed-in account again (for example after the phone number changed). */
   refreshUser: () => Promise<void>;
-  signOut: () => Promise<void>; requestPasswordReset: (email: string) => Promise<void>;
+  /**
+   * Signs out this phone only. `everywhere` ends every session of the account: Keystone is asked first, while this phone is still signed
+   * in, and if that does not get through the phone stays signed in (it rejects) so the partner can try again.
+   */
+  signOut: (options?: { everywhere?: boolean }) => Promise<void>; requestPasswordReset: (email: string) => Promise<void>;
 };
 const PROFILE_KEY = 'keystone.profile';
 /** A cold backend can take 20 s+ to answer; giving up at 15 s abandoned sign-ups the server went on to complete. */
@@ -113,6 +117,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   },
   requestEmailCode: async (email) => { await api.post('/auth/email-otp/request', { email }, { timeout: AUTH_TIMEOUT }); },
   refreshUser: verify,
-  requestPasswordReset: async (email) => { await api.post('/auth/forgot-password', { email }); }, signOut: async () => { try { await unregisterFromPush(); await api.post('/auth/logout'); } finally { disconnectNotificationLive(); disconnectEventRealtime(); disconnectConversations(); eventCache.clear(); inviteCache.clear(); businessSnapshot.clear(); chatCache.clear(); clearChatMedia(); clearPickedFiles(); await clearTokens(); await SecureStore.deleteItemAsync(PROFILE_KEY); setUser(null); } } }}>{children}</Context.Provider>;
+  requestPasswordReset: async (email) => { await api.post('/auth/forgot-password', { email }); },
+  signOut: async ({ everywhere = false }: { everywhere?: boolean } = {}) => {
+    if (everywhere) {
+      // Failing while this phone still has its session (offline, no answer) clears nothing, so it can be tried again. A session that had
+      // already ended lost its tokens when its refresh was refused, so signing out finishes here.
+      try { await api.post('/auth/logout', { everywhere: true }); }
+      catch (error) { if (await accessToken()) throw error; }
+      // Keystone has turned off every phone's push, and this session can no longer ask it to: the phone only forgets its own.
+      forgetPushRegistration();
+    }
+    // This phone only: unregister needs the session, so it runs before logout; the live count and the rest close in every case.
+    try { if (!everywhere) { await unregisterFromPush(); await api.post('/auth/logout'); } } finally { disconnectNotificationLive(); disconnectEventRealtime(); disconnectConversations(); eventCache.clear(); inviteCache.clear(); businessSnapshot.clear(); chatCache.clear(); clearChatMedia(); clearPickedFiles(); await clearTokens(); await SecureStore.deleteItemAsync(PROFILE_KEY); setUser(null); }
+  } }}>{children}</Context.Provider>;
 }
 export const useAuth = () => { const value = useContext(Context); if (!value) throw new Error('AuthProvider is required'); return value; };
