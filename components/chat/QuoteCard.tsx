@@ -18,15 +18,20 @@ type Props = {
   when: string;
   /** Opens the quote's own screen. */
   onOpen: () => void;
-  /** Opens the revise form (offered only once the customer asks for changes on this version). */
+  /**
+   * Sends a new quote (a new version of it): offered as Revise once the customer asks for changes on this version, and as "Send a new
+   * quote" once it was declined, withdrawn or expired, on the newest card, when its summary says one can be sent now (`revisable`).
+   */
   onRevise: () => void;
 };
 
 /**
  * The partner's quote in the chat, inside their bubble: the total, the advance and balance, the first items and how long it stays valid,
  * then the customer's answer (Sent, Viewed, Approved, Declined with their reason, Changes asked with Revise, Expired, Withdrawn, Another
- * quote chosen, or Replaced once a newer version is sent), or Request closed once the customer closed or cancelled the request (no Revise).
- * A card for an older version shows only that. Tapping it opens the quote.
+ * quote chosen, or Replaced once a newer version is sent), or Request closed once the customer closed or cancelled the request (no button).
+ * Declined, withdrawn or expired need not be the end: while Keystone takes a new quote (`revisable`), the card's button reads "Send a new
+ * quote". A card for an older version shows only
+ * that it was replaced. Tapping it opens the quote.
  */
 export function QuoteCard({ reference, quote, versions, when, onOpen, onRevise }: Props) {
   const t = useTokens();
@@ -76,7 +81,7 @@ export function QuoteCard({ reference, quote, versions, when, onOpen, onRevise }
       </Pressable>
       {status.revise ? (
         <View style={styles.action}>
-          <Button label="Revise" icon="edit" variant="secondary" size="sm" block onPress={onRevise} accessibilityHint="Opens the quote form for a new version" />
+          <Button label={status.reviseLabel} icon="edit" variant="secondary" size="sm" block onPress={onRevise} accessibilityHint="Choose how to write your new quote" />
         </View>
       ) : null}
     </View>

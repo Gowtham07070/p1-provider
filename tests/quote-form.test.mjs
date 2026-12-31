@@ -82,14 +82,40 @@ test('the quote screens: two ways to quote, one tap to send with the PDF, and a 
   assert.match(detail, /quoteDocuments\.open\(doc\.id\)/);
 });
 
-test('a sent quote is fixed: no editing or PDF changes, only withdrawing, or a revision once the customer asks for changes', async () => {
-  const [detail, lead] = await Promise.all([read('app/quotations/[quotationId].tsx'), read('app/enquiries/[inquiryId].tsx')]);
+test('a sent quote is fixed: no editing or PDF changes; a new quote replaces it (a revised one once changes are asked), or it is withdrawn', async () => {
+  const [detail, lead, create] = await Promise.all([read('app/quotations/[quotationId].tsx'), read('app/enquiries/[inquiryId].tsx'), read('app/quotations/create.tsx')]);
   assert.match(detail, /const asked = !draft && open_ \? requests\.find\(request => request\.state === 'OPEN'\) : undefined;/);
   assert.match(detail, /\) : asked \? \(\s*<View style=\{\{ gap: 10 \}\}>\s*<Button label="Send a revised quote"/);
-  assert.match(detail, /A sent quote can’t be changed\. If the customer asks for changes, you can send a revised one\./);
+  // Nothing asked: no button of its own for a new quote (the user's rule: no new standalone buttons). The line points to the chat's Send
+  // quote, which offers one in its place, and says so only while Keystone takes one (revisable); then only Withdraw.
+  assert.match(detail, /\{`A sent quote can’t be edited\.\$\{again\?\.offer \? ' To send a new one, use Send quote in your chat with them\.' : ''\}`\}<\/Text>\s*<Button label="Withdraw quote"/);
+  assert.doesNotMatch(detail, /<Button label=\{NEW_QUOTE\} icon="edit" variant="secondary"/);
+  assert.equal((detail.match(/<Button label=\{NEW_QUOTE\}/g) ?? []).length, 1, 'only the declined, withdrawn or expired footer has it');
+  // Withdrawing promises a new quote later only while Keystone takes one; otherwise it warns that it is final.
+  assert.match(detail, /`The customer can no longer approve it\.\$\{data\?\.revisable === true \? ' You can still send them a new quote later\.' : ' You can’t undo this\.'\}`/);
+  assert.doesNotMatch(detail, /A sent quote can’t be changed/);
   assert.doesNotMatch(detail, /label="Revise quote"/);
+  // Declined, withdrawn or expired need not be the end: the same revise action, as "Send a new quote", with its line, only while the
+  // quote's own revisable says one can be sent (never from the status alone).
+  assert.match(detail, /const again = quoteAgain\(data\.status, data\.revisable\);/);
+  assert.match(detail, /const footer = !open_ \? \(again\?\.offer \? \([\s\S]*?\{again\.line\}<\/Text>\s*<Button label=\{NEW_QUOTE\} icon="edit" disabled=\{working\} onPress=\{revise\} \/>/);
+  assert.match(detail, /const revise = \(\) => router\.push\(\{ pathname: '\/quotations\/create', params: \{ inquiryId: data\.inquiryId, revisionOf: data\.id,/);
   // The PDF can only change on a draft.
   assert.match(detail, /\{draft \? \(\s*<View style=\{\{ marginTop: 10 \}\}>\s*<Button label=\{upload/);
+  // The lead: an open quote opens; after a decline, a withdrawal or expiry the next step is a new quote (a new version: one quote per request).
   assert.match(lead, /live \? <Button label="Open your quote"/);
-  assert.doesNotMatch(lead, /Send a new quote/);
+  // Offered only from that quote's own revisable (its detail, read with the lead), never from its status: not revisable, no button at
+  // all (one quote per request, so there is none to create either), and no "You can still send them a new quote." line.
+  assert.match(lead, /const last = endedQuote\(nextQuotes\);\s*const detail = last \? await quotations\.get\(last\.id, \{ signal: controller\.signal \}\)\.catch\(\(\) => undefined\) : undefined;/);
+  assert.match(lead, /const again = ended \? quoteAgain\(ended\.status, endedDetail\?\.id === ended\.id && endedDetail\.revisable === true\) : null;/);
+  assert.match(lead, /: ended \? \(again\?\.offer \? <Button label=\{NEW_QUOTE\} icon="receipt" onPress=\{\(\) => newQuote\(ended\.id\)\} \/> : undefined\)/);
+  assert.match(lead, /<Banner tone="brand" icon="receipt" title=\{again\.title\}>\{again\.line \|\| null\}<\/Banner>/);
+  assert.match(lead, /params: \{ inquiryId: inquiry\.id, revisionOf: id \}/);
+  // A new version of an open quote is sent in one go: while it is written the customer sees theirs "being updated".
+  assert.match(create, /const oneGo = !!source && replacesOpenQuote\(source\.status\);/);
+  assert.match(create, /\{oneGo \? <Text style=\{\[type\.sub, \{ color: t\.secondary, textAlign: 'center' \}\]\}>\{REPLACES_NOTE\}<\/Text>\s*: <Button label="Save as draft"/);
+  assert.match(create, /if \(!send && oneGo\) return;/);
+  assert.match(create, /\$\{oneGo \? ' It replaces the one they have\.' : ''\}/);
+  // If its send then fails, the alert says the customer sees theirs being updated until it is sent (sendFailure's replacing).
+  assert.match(create, /const said = sendFailure\(\{[\s\S]*?replacing: oneGo,\s*\}\);/);
 });

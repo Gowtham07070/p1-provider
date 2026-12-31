@@ -6,6 +6,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { friendlyError } from '@/services/api';
 import { inquiries, quotations } from '@/services/client';
 import { MessageCustomerButton } from '@/components/MessageCustomerButton';
+import { NEW_QUOTE, endedQuote, quoteAgain } from '@/services/quote-chat.mjs';
 import { quoteStage, quoteStatus, quoteValidity } from '@/services/quote-view.mjs';
 import { leadStage, leadStatus, leadTitle } from '@/services/tab-view.mjs';
 import type { Inquiry, Quotation } from '@/services/types';
@@ -13,7 +14,8 @@ import { Banner, Button, Cell, Group, Icon, LoadError, Screen, SectionHeading, T
 
 /**
  * One lead (v2): where it stands first, then the event (when, where, guests, budget), the customer, what they need, and the quotes
- * you have sent for it. The next step (create a quote, or carry on with a draft) sits in the bar at the bottom.
+ * you have sent for it. The next step (create a quote, carry on with a draft, or send a new quote after one was declined, withdrawn or
+ * expired, while Keystone takes one: that quote's own `revisable`) sits in the bar at the bottom.
  */
 export default function InquiryDetail() {
   const { inquiryId } = useLocalSearchParams<{ inquiryId: string }>();
@@ -21,6 +23,8 @@ export default function InquiryDetail() {
   const { user } = useAuth();
   const [inquiry, setInquiry] = useState<Inquiry>();
   const [quotes, setQuotes] = useState<Quotation[]>([]);
+  // The declined, withdrawn or expired quote a new one would follow, as its own screen reads it: only that says whether one can be sent.
+  const [endedDetail, setEndedDetail] = useState<Quotation>();
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [reload, setReload] = useState(0);
@@ -31,8 +35,11 @@ export default function InquiryDetail() {
     if (!inquiryId || !owner) return () => controller.abort();
     setError('');
     Promise.all([inquiries.get(inquiryId, { signal: controller.signal }), quotations.list(inquiryId, { signal: controller.signal })])
-      .then(([nextInquiry, nextQuotes]) => {
-        if (!controller.signal.aborted && owner === user?.id) { setInquiry(nextInquiry); setQuotes(nextQuotes); }
+      .then(async ([nextInquiry, nextQuotes]) => {
+        // "Send a new quote" is Keystone's say (the quote's `revisable`, only on GET /quotations/:id), so that quote is read too; unread: none.
+        const last = endedQuote(nextQuotes);
+        const detail = last ? await quotations.get(last.id, { signal: controller.signal }).catch(() => undefined) : undefined;
+        if (!controller.signal.aborted && owner === user?.id) { setInquiry(nextInquiry); setQuotes(nextQuotes); setEndedDetail(detail); }
       })
       .catch(cause => { if (!controller.signal.aborted) setError(friendlyError(cause)); })
       .finally(() => { if (!controller.signal.aborted) setRefreshing(false); });
@@ -55,6 +62,10 @@ export default function InquiryDetail() {
   const draft = sorted.find(q => q.status === 'DRAFT');
   const live = sorted.find(q => quoteStage(q.status) === 'SENT');
   const accepted = sorted.find(q => quoteStage(q.status) === 'ACCEPTED');
+  // Declined, withdrawn or expired: Keystone keeps one quote per request, so a new quote is a new version of it (the revise form). Offered
+  // only when that quote's own `revisable` says so, never from its status alone (another vendor's quote approved, an older server: none).
+  const ended = endedQuote(sorted);
+  const again = ended ? quoteAgain(ended.status, endedDetail?.id === ended.id && endedDetail.revisable === true) : null;
 
   const date = fullDate(inquiry.eventDate);
   const place = [inquiry.venue, inquiry.locality].filter(Boolean).join(', ');
@@ -64,14 +75,18 @@ export default function InquiryDetail() {
   const need = inquiry.requirements?.trim() ?? '';
   const customer = inquiry.customer;
   const createQuote = () => router.push({ pathname: '/quotations/create', params: { inquiryId: inquiry.id } } as never);
+  const newQuote = (id: string) => router.push({ pathname: '/quotations/create', params: { inquiryId: inquiry.id, revisionOf: id } } as never);
   const openQuote = (id: string) => router.push(`/quotations/${id}` as never);
 
-  // The next step, always in the same place: carry on with a draft, or start a quote. Nothing once the lead is booked or closed.
+  // The next step, always in the same place: carry on with a draft, start a quote, or send a new one after the last was declined, withdrawn
+  // or expired, while Keystone takes one (otherwise nothing: one quote per request, so there is none to create). Nothing once the lead is
+  // booked or closed.
   const footer = !canQuote ? undefined : draft ? (
     <Button label="Continue your draft quote" icon="edit" onPress={() => openQuote(draft.id)} />
   ) : (
-    // A sent quote is fixed, so there is nothing new to create: open it (to withdraw it, or revise it if the customer asked for changes).
+    // A sent quote is with the customer: open it (to withdraw it; a new one in its place goes from the chat's Send quote).
     live ? <Button label="Open your quote" icon="receipt" variant="secondary" onPress={() => openQuote(live.id)} />
+      : ended ? (again?.offer ? <Button label={NEW_QUOTE} icon="receipt" onPress={() => newQuote(ended.id)} /> : undefined)
       : <Button label="Create quotation" icon="receipt" onPress={createQuote} />
   );
 
@@ -96,6 +111,8 @@ export default function InquiryDetail() {
         <Banner tone="brand" icon="clock" title="Waiting for the customer">
           {[`You sent a quote of ${inr(live.totalAmount)}.`, quoteValidity(live) ? `${quoteValidity(live)}.` : ''].filter(Boolean).join(' ')}
         </Banner>
+      ) : again ? (
+        <Banner tone="brand" icon="receipt" title={again.title}>{again.line || null}</Banner>
       ) : (
         <Banner tone="warn" icon="receipt" title="Send your quote">
           The customer is waiting for prices. Quote soon to stay in the running.

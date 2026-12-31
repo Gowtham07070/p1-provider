@@ -20,7 +20,7 @@ export const QUOTE_FILTERS = [['ALL', 'All'], ...QUOTE_STAGES.map(([key, label])
  */
 const STATUS = {
   DRAFT: ['Draft, not sent', 'warn'], SENT: ['Sent', 'brand'], VIEWED: ['Seen by customer', 'brand'], SELECTED: ['Approved', 'ok'],
-  REJECTED: ['Declined', 'neutral'], EXPIRED: ['Expired', 'neutral'], SUPERSEDED: ['Another quote chosen', 'neutral'], WITHDRAWN: ['Withdrawn', 'neutral'],
+  REJECTED: ['Declined', 'bad'], EXPIRED: ['Expired', 'neutral'], SUPERSEDED: ['Another quote chosen', 'neutral'], WITHDRAWN: ['Withdrawn', 'neutral'],
 };
 export function quoteStatus(status) {
   return STATUS[status] ?? [String(status ?? '').replaceAll('_', ' ').toLowerCase().replace(/^./, c => c.toUpperCase()) || 'Unknown', 'neutral'];

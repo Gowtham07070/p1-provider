@@ -23,9 +23,9 @@ import { mediaSummary, messageMedia, type PickedChatFile } from '@/services/chat
 import { QUOTE_CARD_WIDTH, QuoteCard } from '@/components/chat/QuoteCard';
 import { QuoteOptionsSheet } from '@/components/chat/QuoteOptionsSheet';
 import {
-  ASK_FOR_REQUEST, ASK_FOR_REQUEST_LINE, QUOTE_ALREADY_SHARED, QUOTE_BURST_MS, REQUEST_ARRIVED, alreadyInChat, askOutcome, cardQuote, cardVersions, currentQuotes,
-  debounce, fileQuoteChoices, isQuoteCard, isQuoteChat, mergeQuotes, noQuoteNote, offersFileQuote, quoteChoices, quoteControl, quoteNotice, quotePick, quoteRef,
-  quoteStep,
+  ASK_FOR_REQUEST, ASK_FOR_REQUEST_LINE, NO_NEW_QUOTE, QUOTE_ALREADY_SHARED, QUOTE_BURST_MS, REQUEST_ARRIVED, alreadyInChat, askOutcome, cardQuote, cardVersions,
+  currentQuotes, debounce, fileQuoteChoices, isQuoteCard, isQuoteChat, mergeQuotes, noQuoteNote, offersFileQuote, quoteChoices, quoteControl, quoteNotice, quotePick,
+  quoteRef, quoteStep, reviseChoice,
   type QuoteControl, type QuoteHow, type QuotePick,
 } from '@/services/quote-chat.mjs';
 import { holdQuoteFile } from '@/services/quote-files.mjs';
@@ -399,9 +399,8 @@ function ConversationDetails(){
     setItems(old=>mergeMessages(old,page.messages));
     return new Set(page.messages.map(m=>m.id));
   };
-  // A card opens its quote; Revise opens the form for the next version. Both come back to this chat once sent.
+  // A card opens its quote (and comes back to this chat once sent from there).
   const openQuote=(quotationId:string)=>router.push({pathname:'/quotations/[quotationId]',params:{quotationId,conversationId:id}} as never);
-  const reviseQuote=(quotationId:string)=>router.push({pathname:'/quotations/create',params:{revisionOf:quotationId,conversationId:id}} as never);
   /** An open quote's card posted again in this chat (Keystone keeps one card per version: one already here stays the only one). */
   const shareQuote=async(quotationId:string)=>{
     const owner=user?.id;
@@ -426,8 +425,8 @@ function ConversationDetails(){
     finally{quoteLock.current=false;setQuoting(false)}
   };
   /**
-   * What a request's action does: the quote form (a new quote in the way picked, or with a PDF picked here), or a draft's own screen (both
-   * come back here once sent), or the card again at once.
+   * What a request's action does: the quote form (a new quote, or a new version of one, in the way picked, or with a PDF picked here), or a
+   * draft's own screen (both come back here once sent), or the card again at once.
    */
   const quoteFor=(option:QuoteOption,how?:QuoteHow)=>{
     const step=id?quoteStep(option,id,how):null;
@@ -439,8 +438,9 @@ function ConversationDetails(){
   };
   /**
    * Send quote: the customer's requests read again, so the choice is current (and the control with it). None to act on: a word why. One
-   * with a quote to send, revise or share: straight to it. More, or one with no quote yet: the sheet (to pick the request, or how to write
-   * the new quote: the partner's own PDF, or the details).
+   * whose only step is sending its draft or sharing its quote again: straight to it. More, or one that asks something next: the sheet (to
+   * pick the request; what to do with an open quote: share it again, or send a new quote that replaces it; or how to write a quote, new or a
+   * new one after a decline: the partner's own PDF, or the details).
    */
   const openQuotes=async()=>{
     const owner=user?.id;
@@ -459,6 +459,28 @@ function ConversationDetails(){
     }catch(cause){if(accountRef.current===owner)setSendError(friendlyError(cause))}
     finally{quoteLock.current=false;setQuoting(false)}
     if(next.kind==='go')quoteFor(next.option);
+  };
+  /**
+   * A card's Revise, or its "Send a new quote" (declined, withdrawn or expired): a new version of that quote, as "Send a new quote" in the
+   * Send quote sheet does it. The customer's requests are read again, so it is current: Keystone still takes one there, so the sheet opens
+   * at how to write it (upload your PDF, or enter the details), then the form for the new version, which comes back here as its card. No
+   * longer (approved, another vendor chosen, the request closed): a word why.
+   */
+  const newQuote=async(quotationId:string)=>{
+    const owner=user?.id;
+    if(!id||!owner||quoteLock.current)return;
+    const key=`${id}|${owner}`;
+    quoteLock.current=true;setQuoting(true);setSendError('');setNotice('');
+    offerRead.current+=1;
+    try{
+      const result=await partnerMessaging.quoteOptions(id);
+      if(accountRef.current!==owner||shownFor.current!==key)return;
+      showOffer(owner,result);
+      const choice=reviseChoice(result,quotationId);
+      if(choice)setQuotePicks({options:[choice],file:null});
+      else setNotice(NO_NEW_QUOTE);
+    }catch(cause){if(accountRef.current===owner&&shownFor.current===key)setSendError(friendlyError(cause))}
+    finally{quoteLock.current=false;setQuoting(false)}
   };
   /**
    * "Ask them to send a request": the requests are read again first. The customer sent one since: Send quote shows, and a word says so.
@@ -485,8 +507,9 @@ function ConversationDetails(){
     inputRef.current?.focus();
   };
   /**
-   * "Send as a quote" tapped: the customer's requests read again, to pick the one the PDF is the quote for (no quote yet, a draft, or one to
-   * revise). One: its form opens in PDF mode with the file. More: pick it in the sheet. None now, or not read: a word why, and the file goes.
+   * "Send as a quote" tapped: the customer's requests read again, to pick the one the PDF is the quote for (no quote yet, a draft, or a new
+   * quote on one quoted before: declined, withdrawn, expired, or open, which the new one replaces and the form sends in one go). One: its
+   * form opens in PDF mode with the file. More: pick it in the sheet. None now, or not read: a word why, and the file goes.
    */
   const quoteWithFile=async(owner:string,key:string,file:PickedChatFile)=>{
     if(!id){discardPickedFile(file.uri);return}
@@ -549,7 +572,7 @@ function ConversationDetails(){
             <Path d={mine?'M0 0H8C6.4 1.6 2.2 6.6 0 12.5Z':'M8 0H0C1.6 1.6 5.8 6.6 8 12.5Z'} fill={bg}/>
           </Svg>:null}
           <QuoteCard reference={quoteCard} quote={cardQuote(quoteCard,quotes)} versions={sentVersions.get(quoteCard.id)} when={`${bubbleTime(row.createdAt)}${mark==='read'?', read':mark==='pending'?', waiting':''}`}
-            onOpen={()=>openQuote(quoteCard.id)} onRevise={()=>reviseQuote(quoteCard.id)}/>
+            onOpen={()=>openQuote(quoteCard.id)} onRevise={()=>void newQuote(quoteCard.id)}/>
           <View style={styles.mediaFoot}/>
           {meta}
         </View>

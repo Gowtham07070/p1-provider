@@ -8,11 +8,12 @@ import * as readiness from '../services/provider-readiness.mjs';
 import { previewText } from '../services/chat-view.mjs';
 import { ConversationSocketManager } from '../realtime/conversation-manager.ts';
 import {
-  ASK_FOR_REQUEST, ASK_FOR_REQUEST_LINE, DECLINE_REASONS, DRAFT_LAPSED, NOTHING_TO_QUOTE, NO_REQUEST_YET, QUOTE_ALREADY_SHARED, QUOTE_CARD_BODY, QUOTE_SENT_CHECK,
-  QUOTE_UNCONFIRMED, QUOTE_WAYS, REQUEST_ARRIVED, alreadyInChat, answerLost, askOutcome, cardFigures, cardQuote, cardStatus, cardVersions, chatSendOutcome,
-  currentQuotes, debounce, declineReason, declinedLabel, draftLapsed, fileQuoteChoices, hasQuoteCard, isLaterSummary, isQuoteCard, isQuoteChat, isQuotePreview,
-  isWithdrawn, mergeQuotes, noQuoteNote, offersFileQuote, quoteChoices, quoteControl, quoteNotice, quoteOptionAction, quoteOptionTitle, quotePick, quoteRef,
-  quoteSendProblem, quoteStep, requestIsClosed, sendFailure, sentAfterFailure, sheetStart,
+  ASK_FOR_REQUEST, ASK_FOR_REQUEST_LINE, DECLINE_REASONS, DRAFT_LAPSED, NEW_QUOTE, NOTHING_TO_QUOTE, NO_NEW_QUOTE, NO_REQUEST_YET, QUOTE_ALREADY_SHARED, QUOTE_CARD_BODY,
+  QUOTE_SENT_CHECK, QUOTE_UNCONFIRMED, QUOTE_WAYS, REPLACES_NOTE, REQUEST_ARRIVED, actionChoices, actionStep, alreadyInChat, answerLost, askOutcome, cardFigures,
+  cardQuote, cardStatus, cardVersions, chatSendOutcome, chooseAction, currentQuotes, debounce, declineReason, declinedLabel, draftLapsed, fileQuoteChoices,
+  endedQuote, hasQuoteCard, isLaterSummary, isQuoteCard, isQuoteChat, isQuotePreview, isWithdrawn, mergeQuotes, noQuoteNote, offersFileQuote, quoteActions, quoteAgain,
+  quoteChoices, quoteControl, quoteNotice, quoteOptionAction, quoteOptionLine, quoteOptionTitle, quotePick, quoteRef, quoteSendProblem, quoteStep, replacesOpenQuote,
+  requestIsClosed, requestStep, reviseChoice, sendFailure, sentAfterFailure, sheetStart,
 } from '../services/quote-chat.mjs';
 import { heldQuoteFile, holdQuoteFile, releaseQuoteFile } from '../services/quote-files.mjs';
 
@@ -95,13 +96,20 @@ test('only Keystone’s card message is a quote card: never a withdrawn one, a l
 });
 
 test('the card reads the customer’s answer: Sent, Viewed, Approved, Changes asked (with Revise), Expired, Withdrawn, another quote chosen', () => {
-  const words = patch => { const s = cardStatus({ version: 2 }, summary(patch)); return [s.label, s.tone, s.revise]; };
-  assert.deepEqual(words({}), ['Sent', 'brand', false]);
-  assert.deepEqual(words({ status: 'VIEWED' }), ['Viewed', 'brand', false]);
-  assert.deepEqual(words({ status: 'SELECTED' }), ['Approved', 'ok', false]);
-  assert.deepEqual(words({ status: 'VIEWED', changeRequested: true }), ['Changes asked', 'warn', true]);
-  assert.deepEqual(words({ status: 'EXPIRED' }), ['Expired', 'neutral', false]);
-  assert.deepEqual(words({ status: 'WITHDRAWN' }), ['Withdrawn', 'neutral', false]);
+  const words = patch => { const s = cardStatus({ version: 2 }, summary(patch)); return [s.label, s.tone, s.revise, s.reviseLabel]; };
+  assert.deepEqual(words({}), ['Sent', 'brand', false, '']);
+  assert.deepEqual(words({ status: 'VIEWED' }), ['Viewed', 'brand', false, '']);
+  assert.deepEqual(words({ status: 'SELECTED' }), ['Approved', 'ok', false, '']);
+  assert.deepEqual(words({ status: 'VIEWED', changeRequested: true }), ['Changes asked', 'warn', true, 'Revise']);
+  // Expired or withdrawn need not be the end: while Keystone takes a new quote (revisable), the card's button reads "Send a new quote".
+  assert.deepEqual(words({ status: 'EXPIRED', revisable: true }), ['Expired', 'neutral', true, 'Send a new quote']);
+  assert.deepEqual(words({ status: 'WITHDRAWN', revisable: true }), ['Withdrawn', 'neutral', true, 'Send a new quote']);
+  // Never from the status alone: revisable false, or left out (an older server), offers nothing.
+  for (const status of ['EXPIRED', 'WITHDRAWN']) {
+    assert.deepEqual(words({ status, revisable: false }).slice(2), [false, ''], `${status}, revisable false`);
+    assert.deepEqual(words({ status }).slice(2), [false, ''], `${status}, revisable missing`);
+  }
+  assert.deepEqual(words({ status: 'SUPERSEDED' }).slice(2), [false, ''], 'another vendor’s quote was chosen: nothing more to send');
   // Approving may ask for the booking at once, or send the customer to pick the day first: the line holds either way.
   assert.equal(cardStatus({ version: 2 }, summary({ status: 'SELECTED' })).detail, 'Their booking request will show in Bookings.');
   // SUPERSEDED: the customer approved another vendor's quote for the same request (not a newer version of this one).
@@ -114,6 +122,8 @@ test('the card reads the customer’s answer: Sent, Viewed, Approved, Changes as
 test('a declined card says why, in the partner’s words for each of the customer’s reasons, with what the customer wrote', async () => {
   const declined = (code, reason = null) => cardStatus({ version: 2 }, summary({ status: 'REJECTED', closureReasonCode: code, closureReason: reason }));
   assert.equal(declined('PRICE', '  Too much for us ').label, 'Declined · Price is too high');
+  // Declined reads in red.
+  assert.equal(declined('PRICE', '').tone, 'bad');
   assert.equal(declined('PRICE', '  Too much for us ').note, 'Too much for us');
   assert.equal(declined('OTHER_VENDOR').label, 'Declined · They booked another vendor');
   assert.equal(declined('PLANS_CHANGED').label, 'Declined · Their plans changed');
@@ -125,6 +135,16 @@ test('a declined card says why, in the partner’s words for each of the custome
   assert.deepEqual(Object.keys(DECLINE_REASONS), ['PRICE', 'OTHER_VENDOR', 'PLANS_CHANGED', 'NOT_A_FIT', 'OTHER']);
   assert.equal(declineReason('toString'), '');
   assert.equal(declinedLabel('PRICE'), 'Declined · Price is too high');
+  // Declined need not be final: the newest card offers a new quote while its summary says one can be sent (revisable).
+  const offered = cardStatus({ version: 2 }, summary({ status: 'REJECTED', closureReasonCode: 'PRICE', revisable: true }));
+  assert.deepEqual([offered.revise, offered.reviseLabel], [true, NEW_QUOTE]);
+  assert.equal(NEW_QUOTE, 'Send a new quote');
+  // The customer declined this quote and approved another vendor's: the quote stays REJECTED, but approving closed this partner's
+  // invitation, so Keystone takes no new quote (revisable false) though the request is still open. No button.
+  const lost = cardStatus({ version: 2 }, summary({ status: 'REJECTED', closureReasonCode: 'OTHER_VENDOR', requestOpen: true, revisable: false }));
+  assert.deepEqual([lost.key, lost.label, lost.revise, lost.reviseLabel], ['DECLINED', 'Declined · They booked another vendor', false, '']);
+  // An older server leaves revisable out (there declined is final): no button either.
+  assert.deepEqual([declined('PRICE').revise, declined('PRICE').reviseLabel], [false, '']);
   // The same codes, in the same order, as the customer app's decline sheet (when it is in this checkout).
   const customer = await readFile(new URL('../../user/src/api/quote-chat.mjs', import.meta.url), 'utf8').catch(() => null);
   if (customer) {
@@ -137,8 +157,11 @@ test('a card for an older version says it was replaced, or (the one just before 
   const replaced = cardStatus({ version: 1 }, summary({ status: 'VIEWED', version: 2, changeRequested: true }));
   assert.deepEqual([replaced.key, replaced.label, replaced.revise, replaced.current], ['REPLACED', 'Replaced', false, false]);
   assert.equal(replaced.detail, 'Version 2 replaced it.');
-  // Approved, declined or closed later on, an older card still reads Replaced: the answer was to the newer version.
+  // Approved, declined or closed later on, an older card still reads Replaced: the answer was to the newer version. Only the newest card
+  // offers a new quote.
   assert.equal(cardStatus({ version: 1 }, summary({ status: 'REJECTED', closureReasonCode: 'PRICE' })).label, 'Replaced');
+  assert.equal(cardStatus({ version: 1 }, summary({ status: 'REJECTED', closureReasonCode: 'PRICE' })).revise, false);
+  assert.equal(cardStatus({ version: 1 }, summary({ status: 'EXPIRED' }), [1, 2]).revise, false);
   assert.equal(cardStatus({ version: 1 }, summary({ status: 'SUPERSEDED' })).label, 'Replaced');
   // The partner is writing version 3 (the customer sees UPDATING, the partner DRAFT): the v2 card says so; the v1 card was replaced by v2.
   for (const status of ['DRAFT', 'UPDATING']) {
@@ -191,11 +214,13 @@ test('an open quote on a request the customer closed or cancelled reads “Reque
   const drafting = cardStatus({ version: 2 }, summary({ status: 'DRAFT', version: 3, requestOpen: false }), [1, 2]);
   assert.deepEqual([drafting.key, drafting.current], ['REQUEST_CLOSED', false]);
   assert.equal(cardStatus({ version: 1 }, summary({ status: 'UPDATING', version: 3, requestOpen: false }), [1, 2]).key, 'REPLACED');
-  // Approved (the request then becomes a booking), declined, expired, withdrawn or another vendor chosen: read as before.
+  // Approved (the request then becomes a booking), declined, expired, withdrawn or another vendor chosen: read as before, but a closed
+  // request takes no new quote.
   assert.equal(closed({ status: 'SELECTED' }).key, 'APPROVED');
   assert.equal(closed({ status: 'REJECTED' }).key, 'DECLINED');
   assert.equal(closed({ status: 'EXPIRED' }).key, 'EXPIRED');
   assert.equal(closed({ status: 'SUPERSEDED' }).key, 'OTHER_CHOSEN');
+  for (const status of ['REJECTED', 'EXPIRED', 'WITHDRAWN']) assert.deepEqual([closed({ status, revisable: true }).revise, closed({ status, revisable: true }).reviseLabel], [false, ''], status);
   // An older server leaves requestOpen out: open.
   assert.equal(cardStatus({ version: 2 }, summary({ changeRequested: true })).revise, true);
   // The quote screen reads the request itself.
@@ -256,7 +281,7 @@ test('the control beside the message box: Send quote while a request has somethi
   assert.equal(quoteControl({ canQuote: true, options: [option('NONE'), option('CREATE')] }), 'SEND');
   // No request between them at all.
   assert.equal(quoteControl({ canQuote: false, options: [] }), 'ASK');
-  // Requests, every one done with (declined, approved, closed): no control.
+  // Requests, every one done with (approved, another vendor chosen, closed): no control.
   assert.equal(quoteControl({ canQuote: false, options: [option('NONE'), option('NONE')] }), null);
   // Not known (not read yet, or an answer that makes no sense): no control.
   assert.equal(quoteControl(null), null);
@@ -317,7 +342,9 @@ test('writing a new quote from the chat asks how, in the Send quote sheet: uploa
   assert.deepEqual(quotePick([only]), { kind: 'sheet', options: [only] });
   assert.equal(sheetStart([only]), only);
   assert.deepEqual(quotePick([option('SEND')]), { kind: 'go', option: option('SEND') });
-  assert.deepEqual(quotePick([option('REVISE')]).kind, 'go');
+  // A new quote on the one request (after a decline, say) asks how too, the same as writing one.
+  assert.deepEqual(quotePick([option('REVISE')]), { kind: 'sheet', options: [option('REVISE')] });
+  assert.deepEqual(sheetStart([option('REVISE')]), option('REVISE'));
   const several = [option('CREATE'), { ...option('SEND'), requestId: 'req-2' }];
   assert.deepEqual(quotePick(several), { kind: 'sheet', options: several });
   assert.equal(sheetStart(several), null, 'several requests: pick the request first');
@@ -330,16 +357,148 @@ test('writing a new quote from the chat asks how, in the Send quote sheet: uploa
   assert.deepEqual(quoteStep(only, CHAT, { mode: 'pdf' }), { kind: 'form', params: { inquiryId: 'req-1', conversationId: CHAT, mode: 'pdf' } });
   assert.deepEqual(quoteStep(only, CHAT, { mode: 'items' }), { kind: 'form', params: { inquiryId: 'req-1', conversationId: CHAT, mode: 'items' } });
   assert.deepEqual(quoteStep(only, CHAT, { mode: 'other' }), { kind: 'form', params: { inquiryId: 'req-1', conversationId: CHAT } });
-  // A revision keeps the quote's own way.
-  assert.deepEqual(quoteStep(option('REVISE'), CHAT, { mode: 'items' }), { kind: 'form', params: { inquiryId: 'req-1', revisionOf: QUOTE, conversationId: CHAT } });
+  // A new quote opens the revise form in the way picked; without one, it starts in the quote's own way.
+  assert.deepEqual(quoteStep(option('REVISE'), CHAT, { mode: 'items' }), { kind: 'form', params: { inquiryId: 'req-1', revisionOf: QUOTE, conversationId: CHAT, mode: 'items' } });
+  assert.deepEqual(quoteStep(option('REVISE'), CHAT, { mode: 'pdf' }).params.mode, 'pdf');
+  assert.deepEqual(quoteStep(option('REVISE'), CHAT, { mode: 'other' }), { kind: 'form', params: { inquiryId: 'req-1', revisionOf: QUOTE, conversationId: CHAT } });
 });
 
-test('a PDF picked with Document can go as the quote: a new quote, the draft (edited in the form) or a revision, all in PDF mode with that file', () => {
+test('Keystone’s actions[]: every action a request allows, the main one first; an older server’s one action stands in for them', () => {
+  const open = { ...option('SHARE'), actions: ['SHARE', 'REVISE'] };
+  const asked = { ...option('REVISE'), actions: ['REVISE', 'SHARE'] };
+  const declined = { ...option('REVISE', { id: QUOTE, status: 'REJECTED', version: 2 }), actions: ['REVISE'] };
+  assert.deepEqual(quoteActions(open), ['SHARE', 'REVISE']);
+  assert.deepEqual(quoteActions(asked), ['REVISE', 'SHARE']);
+  assert.deepEqual(quoteActions(declined), ['REVISE']);
+  // An older server: its one action.
+  assert.deepEqual(quoteActions(option('SHARE')), ['SHARE']);
+  assert.deepEqual(quoteActions(option('NONE')), []);
+  // Approved, another chosen, closed: none (actions [] wins over a stray action).
+  assert.deepEqual(quoteActions({ ...option('NONE'), actions: [] }), []);
+  assert.deepEqual(quoteActions({ ...option('SHARE'), actions: [] }), []);
+  // Unknown actions, repeats, and those that need a quote without one are left out.
+  assert.deepEqual(quoteActions({ ...option('SHARE'), actions: ['SHARE', 'LATER', 'SHARE', 'REVISE'] }), ['SHARE', 'REVISE']);
+  assert.deepEqual(quoteActions({ ...option('SHARE', null), actions: ['SHARE', 'REVISE'] }), []);
+  assert.deepEqual(quoteActions(null), []);
+  // The choices carry them, with the main one as `action`.
+  const [choice] = quoteChoices({ canQuote: true, options: [{ ...open, action: 'LATER' }] });
+  assert.deepEqual([choice.action, choice.actions], ['SHARE', ['SHARE', 'REVISE']]);
+  // Declined is no longer final: Send quote shows for a request whose quote was declined (Keystone offers a new one).
+  assert.equal(quoteControl({ canQuote: true, options: [declined] }), 'SEND');
+  assert.equal(quoteControl({ canQuote: false, options: [{ ...declined, action: 'NONE', actions: [] }] }), null, 'an older server: nothing to do');
+});
+
+test('the Send quote sheet: a request that allows several things asks which; “Send a new quote” says why and asks how; one action keeps its step', () => {
+  const open = { ...option('SHARE'), actions: ['SHARE', 'REVISE'] };
+  const asked = { ...option('REVISE'), actions: ['REVISE', 'SHARE'] };
+  const at = status => ({ ...option('REVISE', { id: QUOTE, status, version: 2 }), actions: ['REVISE'] });
+  // What tapping a request does next.
+  assert.equal(requestStep(open), 'actions');
+  assert.equal(requestStep(asked), 'actions');
+  assert.equal(requestStep(at('REJECTED')), 'ways');
+  assert.equal(requestStep(option('CREATE')), 'ways');
+  assert.equal(requestStep(option('SEND')), 'pick');
+  assert.equal(requestStep(option('SHARE')), 'pick');
+  assert.equal(requestStep(open, 'pdf-key'), 'pick', 'a PDF picked in the chat is the quote: nothing to ask');
+  assert.deepEqual([actionStep('REVISE'), actionStep('CREATE'), actionStep('SHARE'), actionStep('SEND')], ['ways', 'ways', 'pick', 'pick']);
+  // The only request: the sheet opens at its question; with one step only (share, send the draft), straight to it.
+  assert.deepEqual(quotePick([open]), { kind: 'sheet', options: [open] });
+  assert.equal(sheetStart([open]), open);
+  assert.deepEqual(sheetStart([at('EXPIRED')]), at('EXPIRED'));
+  assert.equal(quotePick([option('SHARE')]).kind, 'go');
+  // The choices: "Send a new quote" with why under it, and "Share your quote again".
+  assert.deepEqual(actionChoices(open), [
+    { action: 'SHARE', label: 'Share your quote again', icon: 'refresh', sub: 'Posts the quote they have in this chat again' },
+    { action: 'REVISE', label: 'Send a new quote', icon: 'edit', sub: 'Replaces the one they have' },
+  ]);
+  assert.deepEqual(actionChoices(asked).map(c => [c.label, c.sub]), [['Send a new quote', 'They asked for changes'], ['Share your quote again', 'Posts the quote they have in this chat again']]);
+  // Why, for each state the quote is in.
+  assert.equal(quoteOptionAction(at('REJECTED')).why, 'They declined it');
+  assert.equal(quoteOptionAction(at('WITHDRAWN')).why, 'You withdrew it');
+  assert.equal(quoteOptionAction(at('EXPIRED')).why, 'It expired');
+  assert.equal(quoteOptionAction(open, false, 'REVISE').why, 'Replaces the one they have');
+  assert.equal(quoteOptionAction(asked, false, 'REVISE').why, 'They asked for changes');
+  assert.equal(quoteOptionAction(at('REJECTED')).label, NEW_QUOTE);
+  // Choosing an action keeps the request, with that action to take; one it does not allow is refused.
+  const chosen = chooseAction(open, 'REVISE');
+  assert.deepEqual([chosen.action, chosen.requestId, chosen.quotation.id], ['REVISE', 'req-1', QUOTE]);
+  assert.equal(chooseAction(open, 'CREATE'), null);
+  // A new quote, in the way picked, opens the revise form for this quote with the chat to go back to; sharing posts its card again.
+  assert.deepEqual(quoteStep(chosen, CHAT, { mode: 'pdf' }), { kind: 'form', params: { inquiryId: 'req-1', revisionOf: QUOTE, conversationId: CHAT, mode: 'pdf' } });
+  assert.deepEqual(quoteStep(chooseAction(open, 'SHARE'), CHAT), { kind: 'share', quotationId: QUOTE });
+  // A request's line in the list says what it allows.
+  assert.deepEqual(quoteOptionLine(open), { icon: 'refresh', sub: 'Share your quote again or send a new quote' });
+  assert.deepEqual(quoteOptionLine(asked), { icon: 'edit', sub: 'Send a new quote or share your quote again · They asked for changes' });
+  assert.deepEqual(quoteOptionLine(at('REJECTED')), { icon: 'edit', sub: 'Send a new quote · They declined it' });
+  assert.deepEqual(quoteOptionLine(option('CREATE')), { icon: 'plus', sub: 'Write a quote' });
+  assert.equal(quoteOptionLine(option('NONE')), null);
+});
+
+test('a card’s “Send a new quote” finds its request again and opens the sheet at how to write it; none when Keystone no longer takes one', () => {
+  const result = { canQuote: true, options: [
+    { ...option('CREATE'), requestId: 'req-0', actions: ['CREATE'] },
+    { ...option('SHARE'), actions: ['SHARE', 'REVISE'] },
+  ] };
+  const choice = reviseChoice(result, QUOTE);
+  assert.deepEqual([choice.requestId, choice.action, choice.actions, choice.quotation.id], ['req-1', 'REVISE', ['REVISE'], QUOTE]);
+  // Straight to how: the one request, its one action a new quote.
+  assert.equal(sheetStart([choice]), choice);
+  assert.equal(requestStep(choice), 'ways');
+  // Approved or another vendor chosen (no actions), the request closed, another quote, or an older server that takes none after a decline.
+  assert.equal(reviseChoice({ canQuote: false, options: [{ ...option('NONE'), actions: [] }] }, QUOTE), null);
+  assert.equal(reviseChoice({ canQuote: true, options: [option('SHARE')] }, QUOTE), null);
+  assert.equal(reviseChoice(result, OTHER), null);
+  assert.equal(reviseChoice(null, QUOTE), null);
+  assert.equal(reviseChoice(result, ''), null);
+  assert.equal(NO_NEW_QUOTE, 'You can’t send a new quote on this request now.');
+});
+
+test('the quote screen and form: a new quote can follow a declined, withdrawn or expired one, and one replacing an open quote goes in one go', () => {
+  // Replacing an open quote (sent or viewed): no draft, so the customer is never left looking at "being updated".
+  assert.equal(replacesOpenQuote('SENT'), true);
+  assert.equal(replacesOpenQuote('VIEWED'), true);
+  for (const status of ['DRAFT', 'REJECTED', 'WITHDRAWN', 'EXPIRED', 'SELECTED', 'SUPERSEDED', undefined]) assert.equal(replacesOpenQuote(status), false, String(status));
+  assert.equal(REPLACES_NOTE, 'Your new quote replaces the one they have.');
+  assert.deepEqual(quoteAgain('VIEWED', true), { offer: true, replaces: true, title: '', line: REPLACES_NOTE });
+  // Declined need not be final, nor withdrawn or expired: offered while Keystone says a new quote can be sent (the quote's revisable).
+  assert.deepEqual(quoteAgain('REJECTED', true), { offer: true, replaces: false, title: 'The customer declined your quote', line: 'You can still send them a new quote.' });
+  assert.equal(quoteAgain('WITHDRAWN', true).title, 'You withdrew your quote');
+  assert.equal(quoteAgain('EXPIRED', true).title, 'Your quote expired');
+  // Never from the status alone: revisable false (another vendor's quote approved, a closed request) or missing (an older server) offers
+  // nothing, and drops the line; the title still says what happened.
+  for (const revisable of [false, undefined, null]) {
+    assert.deepEqual(quoteAgain('REJECTED', revisable), { offer: false, replaces: false, title: 'The customer declined your quote', line: '' }, String(revisable));
+    assert.deepEqual(quoteAgain('SENT', revisable), { offer: false, replaces: true, title: '', line: '' }, `SENT, ${revisable}`);
+  }
+  assert.equal(quoteAgain('EXPIRED').offer, false);
+  // Never once approved or another vendor's quote was chosen; a draft is edited instead.
+  for (const status of ['SELECTED', 'SUPERSEDED', 'DRAFT', 'toString', null]) assert.equal(quoteAgain(status, true), null, String(status));
+  // The lead's quote a new one would follow: the newest declined, withdrawn or expired one, when none is a draft, open or approved.
+  const q = (id, status, version) => ({ id, status, version });
+  assert.equal(endedQuote([q('a', 'REJECTED', 2), q('b', 'EXPIRED', 1)]).id, 'a');
+  assert.equal(endedQuote([q('b', 'EXPIRED', 1), q('a', 'WITHDRAWN', 3)]).id, 'a');
+  assert.equal(endedQuote([q('s', 'SUPERSEDED', 4), q('a', 'REJECTED', 2)]).id, 'a');
+  for (const status of ['DRAFT', 'SENT', 'VIEWED', 'SELECTED', 'SOMETHING_NEW']) assert.equal(endedQuote([q('a', 'REJECTED', 2), q('x', status, 1)]), null, status);
+  assert.equal(endedQuote([q('s', 'SUPERSEDED', 1)]), null);
+  assert.equal(endedQuote([]), null);
+  assert.equal(endedQuote(null), null);
+});
+
+test('a PDF picked with Document can go as the quote: a new quote, the draft (edited in the form) or a new version, all in PDF mode with that file', () => {
   const result = { canQuote: true, options: [option('CREATE'), option('SEND'), option('REVISE'), option('SHARE'), option('NONE')] };
-  // An open quote with nothing asked is fixed: it takes no PDF.
+  // A request whose only step is sharing its open quote again (an older server) takes no PDF.
   assert.deepEqual(fileQuoteChoices(result).map(o => o.action), ['CREATE', 'SEND', 'REVISE']);
   assert.deepEqual(fileQuoteChoices({ canQuote: true, options: [option('SHARE')] }), []);
   assert.deepEqual(fileQuoteChoices(null), []);
+  // Keystone now also offers a new quote on an open one: the PDF goes in the version that replaces it.
+  const open = { ...option('SHARE'), actions: ['SHARE', 'REVISE'] };
+  const [replacing] = fileQuoteChoices({ canQuote: true, options: [open] });
+  assert.equal(replacing.action, 'REVISE');
+  assert.deepEqual(quoteOptionAction(replacing, true), { label: 'Send a new quote with this PDF', icon: 'edit', why: 'Replaces the one they have' });
+  assert.deepEqual(quoteStep(replacing, CHAT, { file: 'pdf-key' }), { kind: 'form', params: { inquiryId: 'req-1', revisionOf: QUOTE, conversationId: CHAT, mode: 'pdf', file: 'pdf-key' } });
+  // After a decline, too.
+  const declined = { ...option('REVISE', { id: QUOTE, status: 'REJECTED', version: 2 }), actions: ['REVISE'] };
+  assert.equal(quoteOptionLine(fileQuoteChoices({ canQuote: true, options: [declined] })[0], true).sub, 'Send a new quote with this PDF · They declined it');
   const file = { file: 'pdf-key' };
   assert.deepEqual(quoteStep(option('CREATE'), CHAT, file), { kind: 'form', params: { inquiryId: 'req-1', conversationId: CHAT, mode: 'pdf', file: 'pdf-key' } });
   assert.deepEqual(quoteStep(option('CREATE'), CHAT, { mode: 'items', file: 'pdf-key' }).params.mode, 'pdf', 'the picked PDF is the quote');
@@ -350,7 +509,7 @@ test('a PDF picked with Document can go as the quote: a new quote, the draft (ed
   // The sheet says what the PDF does with each request.
   assert.equal(quoteOptionAction(option('CREATE'), true).label, 'Quote with this PDF');
   assert.equal(quoteOptionAction(option('SEND'), true).label, 'Use this PDF in your draft');
-  assert.deepEqual(quoteOptionAction(option('REVISE'), true), { label: 'Revise with this PDF', icon: 'edit', why: 'They asked for changes' });
+  assert.deepEqual(quoteOptionAction(option('REVISE'), true), { label: 'Send a new quote with this PDF', icon: 'edit', why: 'They asked for changes' });
   assert.equal(quoteOptionAction(option('SHARE'), true), null);
 });
 
@@ -448,6 +607,18 @@ test('when the quote form’s chat step fails, it says whether the customer alre
     title: 'Your quote is saved as a draft', body: 'Upload failed\n\nOpen the quote to add the PDF again and send it.', button: 'Open quote', to: 'quote',
   });
   assert.equal(sendFailure({ sent: false, chat: false, reason: '', pdf: false }).body, 'Open the quote to send it.');
+  // Replacing an open quote (sent in one go) and left a draft: not just "saved". Until it is sent the customer sees their quote being
+  // updated and can't approve it, so it says so and opens the draft to send it.
+  assert.deepEqual(sendFailure({ sent: false, chat: true, reason: 'Upload failed', pdf: true, replacing: true }), {
+    title: 'Your new quote isn’t sent yet',
+    body: 'Upload failed\n\nUntil you send it, the customer sees their quote being updated and can’t approve it. Open the draft to add the PDF again and send it.',
+    button: 'Open the draft', to: 'quote',
+  });
+  assert.equal(sendFailure({ sent: false, chat: false, reason: '', pdf: false, replacing: true }).body,
+    'Until you send it, the customer sees their quote being updated and can’t approve it. Open the draft to send it.');
+  // Only a draft reads so: once sent, or unknown, it says the same as for any quote.
+  assert.equal(sendFailure({ sent: true, chat: true, reason: 'Blocked.', pdf: false, replacing: true }).title, 'Your quote was sent');
+  assert.equal(sendFailure({ sent: null, chat: true, lost: true, reason: '', pdf: false, replacing: true }).title, 'We couldn’t confirm your quote');
 });
 
 test('a failure before the send step (the PDF upload, say) is a draft: nothing is read again, and it says to add the PDF again', () => {
@@ -468,10 +639,13 @@ test('“Send as a quote” is offered at once from the requests the chat last r
   const take = { canQuote: true, options: [option('CREATE', null)] };
   assert.equal(offersFileQuote(quoteControl(take), take), true);
   assert.equal(offersFileQuote('SEND', { canQuote: true, options: [option('SHARE'), option('REVISE')] }), true);
-  // Send quote showing, but the only request has an open quote with nothing asked: a sent quote takes no PDF.
+  // Send quote showing, but the only request can only share its open quote again (an older server): it takes no PDF.
   const shareOnly = { canQuote: true, options: [option('SHARE')] };
   assert.equal(quoteControl(shareOnly), 'SEND');
   assert.equal(offersFileQuote(quoteControl(shareOnly), shareOnly), false);
+  // Keystone's actions say a new quote can replace it: the PDF can be that new quote.
+  const replace = { canQuote: true, options: [{ ...option('SHARE'), actions: ['SHARE', 'REVISE'] }] };
+  assert.equal(offersFileQuote(quoteControl(replace), replace), true);
   // No Send quote: "Ask them to send a request", nothing to do, or not known yet.
   const none = { canQuote: true, options: [option('NONE')] };
   assert.equal(offersFileQuote(quoteControl(none), none), false);
@@ -580,9 +754,15 @@ test('the chat keeps its cards current: Keystone’s read of the chat’s quotes
   // Cards and lines draw from the current summary.
   assert.match(chat, /const quoteCard=isQuoteCard\(row\)\?quoteRef\(row\):null;/);
   assert.match(chat, /<QuoteCard reference=\{quoteCard\} quote=\{cardQuote\(quoteCard,quotes\)\} versions=\{sentVersions\.get\(quoteCard\.id\)\}/);
-  assert.match(chat, /onOpen=\{\(\)=>openQuote\(quoteCard\.id\)\} onRevise=\{\(\)=>reviseQuote\(quoteCard\.id\)\}/);
+  assert.match(chat, /onOpen=\{\(\)=>openQuote\(quoteCard\.id\)\} onRevise=\{\(\)=>void newQuote\(quoteCard\.id\)\}/);
   assert.match(chat, /pathname:'\/quotations\/\[quotationId\]',params:\{quotationId,conversationId:id\}/);
-  assert.match(chat, /pathname:'\/quotations\/create',params:\{revisionOf:quotationId,conversationId:id\}/);
+  // The card's Revise and "Send a new quote" do what "Send a new quote" does in the sheet: the requests read again, then the sheet at how
+  // to write it (then the revise form, with this chat); a word when Keystone no longer takes one there.
+  const again = chat.slice(chat.indexOf('const newQuote=async('), chat.indexOf('\n  };', chat.indexOf('const newQuote=async(')));
+  assert.match(again, /if\(!id\|\|!owner\|\|quoteLock\.current\)return;/);
+  assert.match(again, /const result=await partnerMessaging\.quoteOptions\(id\);[\s\S]*showOffer\(owner,result\);\s*const choice=reviseChoice\(result,quotationId\);/);
+  assert.match(again, /if\(choice\)setQuotePicks\(\{options:\[choice\],file:null\}\);\s*else setNotice\(NO_NEW_QUOTE\);/);
+  assert.doesNotMatch(chat, /reviseQuote/);
   assert.match(chat, /\{quoteNotice\(row,quotes\)\|\|'Conversation update'\}/);
   // The card sits in the partner's own bubble, as wide as a photo, with the time and ticks in its corner.
   assert.match(chat, /quoteBubble:\{width:QUOTE_CARD_WIDTH\+6,paddingHorizontal:3,paddingTop:3\}/);
@@ -612,6 +792,8 @@ test('Send quote sits beside the paperclip only while a request has something to
   // A tap reads the requests again: none to act on says why; one with a quote goes straight to it; more (or one to write) open the sheet.
   assert.match(chat, /next=quotePick\(quoteChoices\(result\)\);\s*if\(next\.kind==='none'\)setNotice\(noQuoteNote\(result\)\);\s*else if\(next\.kind==='sheet'\)setQuotePicks\(\{options:next\.options,file:null\}\);/);
   assert.match(chat, /if\(next\.kind==='go'\)quoteFor\(next\.option\);/);
+  // The control shows whenever a request has any action (Keystone's actions[], or its one action from an older server).
+  assert.match(chat, /next=quotePick\(quoteChoices\(result\)\);/);
   assert.match(chat, /<QuoteOptionsSheet options=\{quotePicks\.options\} file=\{Boolean\(quotePicks\.file\)\} onClosed=\{\(\)=>setQuotePicks\(null\)\}\s*onPick=\{\(option,mode\)=>quoteFor\(option,\{mode,file:quotePicks\.file\}\)\}\/>/);
   // The form for CREATE and REVISE; a draft's own screen for SEND; the card straight away for SHARE.
   assert.match(chat, /const step=id\?quoteStep\(option,id,how\):null;/);
@@ -623,11 +805,18 @@ test('Send quote sits beside the paperclip only while a request has something to
   assert.match(sheet, /<BottomSheet title="Send quote" closeLabel="Close Send quote"/);
   assert.match(sheet, /dismiss\(\(\) => onPick\(option\)\)/);
   assert.match(sheet, /quoteOptionTitle\(option\)/);
-  // A new quote asks how, in the same sheet: it opens there for the only request, and tapping a request with no quote yet goes there.
-  assert.match(sheet, /useState<QuoteOption \| null>\(\(\) => sheetStart\(options, file\)\)/);
-  assert.match(sheet, /const ways = !file && option\.action === 'CREATE';/);
-  assert.match(sheet, /if \(ways\) setPicked\(option\); else dismiss\(\(\) => onPick\(option\)\);/);
-  assert.match(sheet, /QUOTE_WAYS\.map\(way => \([\s\S]*?dismiss\(\(\) => onPick\(picked, way\.mode\)\)/);
+  assert.match(sheet, /const line = quoteOptionLine\(option, file\);/);
+  // The sheet opens at the question for the only request (what to do with it, or how to write its quote), else with the requests; tapping
+  // a request goes to its next step: ask which action, ask how, or hand it over.
+  assert.match(sheet, /const start = sheetStart\(options, file\);\s*const step = start \? requestStep\(start\) : 'pick';/);
+  assert.match(sheet, /onPress=\{\(\) => next\(option, requestStep\(option, file\), dismiss\)\}/);
+  assert.match(sheet, /if \(step === 'pick'\) dismiss\(\(\) => onPick\(option\)\);\s*else setAt\(\{ option, step \}\);/);
+  // Several actions: each a choice ("Send a new quote" with why, or "Share your quote again"); a new quote then asks how.
+  assert.match(sheet, /actionChoices\(at\.option\)\.map\(choice => \([\s\S]*?onPress=\{\(\) => choose\(at\.option, choice\.action, dismiss\)\}/);
+  assert.match(sheet, /const chosen = chooseAction\(option, action\);\s*if \(chosen\) next\(chosen, actionStep\(action\), dismiss\);/);
+  assert.match(sheet, /QUOTE_WAYS\.map\(way => \([\s\S]*?dismiss\(\(\) => onPick\(at\.option, way\.mode\)\)/);
+  // No new standalone button: every choice is a row of this one sheet.
+  assert.doesNotMatch(sheet, /<Button/);
 });
 
 test('Document in the attach sheet offers “Send as a quote” beside sending the PDF as a file, where the customer has a request it can be the quote for', async () => {
@@ -698,9 +887,11 @@ test('the quote form and screen, opened from a chat, send in the chat and go bac
   // The same reading again after a failed send from a chat: done after all, back to the chat; a lost answer is not a missing card.
   assert.match(detail, /const outcome = chatSendOutcome\(\{ sent: now \? now\.status !== 'DRAFT' : null, chat: true, carded: now && newest \? hasQuoteCard\(newest, quotationId, now\.version\) : null, lost: answerLost\(problem\) \}\);/);
   assert.match(detail, /if \(said === null && chatId\) \{ router\.dismissTo\(`\/conversations\/\$\{encodeURIComponent\(chatId\)\}` as never\); return; \}/);
-  // A closed request: said, and only Withdraw is left.
+  // A closed request: said, and only Withdraw is left (and no new quote after a decline either).
   assert.match(detail, /const closedRequest = open_ && requestIsClosed\(inquiry\);/);
-  assert.match(detail, /const footer = !open_ \? undefined : closedRequest \? \(\s*<Button label="Withdraw quote"/);
+  // A new quote only from the quote's own revisable (false once the request closed, or another vendor's quote was approved).
+  assert.match(detail, /const again = quoteAgain\(data\.status, data\.revisable\);/);
+  assert.match(detail, /\) : undefined\) : closedRequest \? \(\s*<Button label="Withdraw quote"/);
   assert.match(detail, /\{closedRequest \? \(\s*<Banner tone="brand" icon="lock" title="Request closed">/);
   assert.match(detail, /revisionOf: data\.id, \.\.\.\(chatId \? \{ conversationId: chatId \} : \{\}\)/);
 });
@@ -716,6 +907,9 @@ test('the partner reads Approved and Declined, with the customer’s reason on t
   assert.match(card, /const status = cardStatus\(reference, quote, versions\);/);
   assert.match(card, /\{status\.revise \? \(/);
   assert.match(card, /<Pressable onPress=\{onOpen\} accessibilityRole="button" accessibilityLabel=\{said\} accessibilityHint="Opens the quote"/);
-  // Revise is its own button beside the card's tap area, so a screen reader reaches both.
-  assert.ok(card.indexOf('<Button label="Revise"') > card.indexOf('</Pressable>'));
+  // Its button (Revise, or "Send a new quote" after a decline) is its own beside the card's tap area, so a screen reader reaches both.
+  assert.ok(card.indexOf('<Button label={status.reviseLabel}') > card.indexOf('</Pressable>'));
+  // It re-reads the requests and opens the Send quote sheet at how to write the new quote: its hint says that, not "the quote form".
+  assert.match(card, /<Button label=\{status\.reviseLabel\}[^>]*onPress=\{onRevise\} accessibilityHint="Choose how to write your new quote" \/>/);
+  assert.doesNotMatch(card, /Opens the quote form for a new version/);
 });

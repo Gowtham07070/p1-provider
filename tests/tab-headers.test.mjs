@@ -322,7 +322,8 @@ test('Your quotes groups quotes by stage, counts each filter and reads statuses 
   assert.deepEqual(view.quoteStatus('VIEWED'), ['Seen by customer', 'brand']);
   // The customer approves or declines a quote, the same words as on its card in the chat.
   assert.deepEqual(view.quoteStatus('SELECTED'), ['Approved', 'ok']);
-  assert.deepEqual(view.quoteStatus('REJECTED'), ['Declined', 'neutral']);
+  // Declined reads in red, wherever a quote's status shows.
+  assert.deepEqual(view.quoteStatus('REJECTED'), ['Declined', 'bad']);
   // SUPERSEDED: the customer approved another vendor's quote (its card in the chat says the same), not a newer version of this one.
   assert.deepEqual(view.quoteStatus('SUPERSEDED'), ['Another quote chosen', 'neutral']);
   assert.equal(view.QUOTE_FILTERS.find(([key]) => key === 'ACCEPTED')[1], 'Approved');

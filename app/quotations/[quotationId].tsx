@@ -11,7 +11,8 @@ import { partnerMessaging } from '@/services/partner-messaging';
 import { blockFromError, blockedNotice } from '@/services/chat-actions.mjs';
 import { isUUID } from '@/services/provider-readiness.mjs';
 import {
-  DRAFT_LAPSED, QUOTE_NOT_IN_CHAT, QUOTE_SENT_CHECK, QUOTE_UNCONFIRMED, answerLost, chatSendOutcome, declinedLabel, draftLapsed, hasQuoteCard, quoteSendProblem, requestIsClosed,
+  DRAFT_LAPSED, NEW_QUOTE, QUOTE_NOT_IN_CHAT, QUOTE_SENT_CHECK, QUOTE_UNCONFIRMED, answerLost, chatSendOutcome, declinedLabel, draftLapsed, hasQuoteCard, quoteAgain,
+  quoteSendProblem, requestIsClosed,
 } from '@/services/quote-chat.mjs';
 import { quoteDocuments, type QuoteDocument, type QuoteUploadStep } from '@/services/quote-documents';
 import { fileSize, isPdfQuote } from '@/services/quote-form.mjs';
@@ -25,9 +26,10 @@ const UPLOAD_LABEL: Record<QuoteUploadStep, string> = { uploading: 'Uploading PD
 
 /**
  * One quote (v2): where it stands and its total first, then the PDF (open, add or replace it), the items, the terms and the earlier
- * versions. The next step sits in the bar at the bottom: send a draft, or revise or withdraw a sent quote.
+ * versions. The next step sits in the bar at the bottom: send a draft; send a new quote (a new version) after one was declined, withdrawn
+ * or expired, while Keystone takes one (`revisable`); or withdraw a sent quote (a new one in its place goes from the chat's Send quote).
  * Opened from a chat (`conversationId`: its quote card, or Send quote for a draft), sending posts the quote in that chat as a card and goes
- * back to it, and a revision goes back to it once sent.
+ * back to it, and a new version goes back to it once sent.
  */
 export default function QuotationDetail() {
   const { quotationId, conversationId } = useLocalSearchParams<{ quotationId: string; conversationId?: string }>();
@@ -92,7 +94,7 @@ export default function QuotationDetail() {
 
   const action = (kind: 'send' | 'withdraw') => Alert.alert(
     kind === 'send' ? (chatId ? 'Send this quote in the chat?' : 'Send this quote to the customer?') : 'Withdraw this quote?',
-    kind === 'send' ? `The customer can see it${chatId ? ' in your chat' : ''}, and open your PDF, right away.` : 'The customer can no longer approve it. You can’t undo this.',
+    kind === 'send' ? `The customer can see it${chatId ? ' in your chat' : ''}, and open your PDF, right away.` : `The customer can no longer approve it.${data?.revisable === true ? ' You can still send them a new quote later.' : ' You can’t undo this.'}`,
     [{ text: 'Cancel', style: 'cancel' }, {
       text: kind === 'send' ? 'Send' : 'Withdraw', style: kind === 'withdraw' ? 'destructive' : 'default', onPress: async () => {
         if (submitting.current) return;
@@ -156,10 +158,20 @@ export default function QuotationDetail() {
   const earlier = (data.versions ?? []).filter(v => v.version !== data.version);
   const revise = () => router.push({ pathname: '/quotations/create', params: { inquiryId: data.inquiryId, revisionOf: data.id, ...(chatId ? { conversationId: chatId } : {}) } } as never);
   const working = busy || !!upload;
-  // The customer's open request for changes to the version they were sent: the only reason a sent quote may be revised.
+  // The customer's open request for changes to the version they were sent: answered with a revised quote.
   const asked = !draft && open_ ? requests.find(request => request.state === 'OPEN') : undefined;
+  // A new quote on the request (the same revise form): it replaces an open quote, or follows one declined, withdrawn or expired. Offered
+  // only when Keystone says one can be sent now (the quote's own `revisable`), never from its status alone: not once approved or another
+  // vendor's quote was approved, nor on a closed request, nor from an older server that leaves it out.
+  const again = quoteAgain(data.status, data.revisable);
 
-  const footer = !open_ ? undefined : closedRequest ? (
+  const footer = !open_ ? (again?.offer ? (
+    // Declined, withdrawn or expired is not the end: a new quote can follow it.
+    <View style={{ gap: 8 }}>
+      <Text style={[type.sub, { color: t.secondary, textAlign: 'center' }]}>{again.line}</Text>
+      <Button label={NEW_QUOTE} icon="edit" disabled={working} onPress={revise} />
+    </View>
+  ) : undefined) : closedRequest ? (
     <Button label="Withdraw quote" variant="ghost" size="sm" disabled={working} onPress={() => action('withdraw')} />
   ) : draft ? (
     <View style={{ gap: 10 }}>
@@ -175,9 +187,10 @@ export default function QuotationDetail() {
       <Button label="Withdraw quote" variant="ghost" size="sm" disabled={working} onPress={() => action('withdraw')} />
     </View>
   ) : (
-    // Sent: the customer has it, so it is fixed. It can only be withdrawn, or revised once the customer asks for changes.
+    // Sent: the customer has it, so this version is fixed. It can be withdrawn here; a new quote in its place is sent from the chat's Send
+    // quote (no button of its own here), said only while Keystone takes one.
     <View style={{ gap: 8 }}>
-      <Text style={[type.sub, { color: t.secondary, textAlign: 'center' }]}>A sent quote can’t be changed. If the customer asks for changes, you can send a revised one.</Text>
+      <Text style={[type.sub, { color: t.secondary, textAlign: 'center' }]}>{`A sent quote can’t be edited.${again?.offer ? ' To send a new one, use Send quote in your chat with them.' : ''}`}</Text>
       <Button label="Withdraw quote" variant="ghost" size="sm" disabled={working} onPress={() => action('withdraw')} />
     </View>
   );

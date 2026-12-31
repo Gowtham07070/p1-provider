@@ -50,22 +50,30 @@ export type QuoteDeclineReason='PRICE'|'OTHER_VENDOR'|'PLANS_CHANGED'|'NOT_A_FIT
  * three of `itemCount`; `changeRequested`: the customer asked for changes on the current version; the closure reason is why they declined.
  * `asOf`: when Keystone read it. Of two summaries of one quotation the later read is current, whatever order they came in (none: an
  * older server, older than any with one). `requestOpen` false: the customer closed or cancelled the request, so an open quote or one being
- * revised can no longer be approved, changed or revised (left out by an older server: open).
+ * revised can no longer be approved, changed or revised (left out by an older server: open). `revisable`: this partner can send a new quote
+ * on it now (only ever true for the partner who wrote it; false once another vendor's quote was approved); left out by an older server: false.
  */
 export type QuoteSummary={
   status:'SENT'|'VIEWED'|'SELECTED'|'REJECTED'|'WITHDRAWN'|'EXPIRED'|'SUPERSEDED'|'DRAFT'|'UPDATING';
   version:number;currency:string;totalAmount:string|null;advanceAmountPaise:number|null;validUntil:string|null;
   items:{title:string;quantity:number}[];itemCount:number;changeRequested:boolean;
   closureReasonCode:QuoteDeclineReason|null;closureReason:string|null;
-  asOf?:string|null;requestOpen?:boolean;
+  asOf?:string|null;requestOpen?:boolean;revisable?:boolean;
 };
 /** What a message is about. A QUOTATION names the version its card shows, and the quotation as it is now. */
 export type MessageReference={type:string;id:string;label?:string|null;version?:number|null;quote?:QuoteSummary|null};
-/** What "Send quote" can do with one of the customer's requests: write a quote, send the draft, revise it, share it again, or nothing. */
+/**
+ * What "Send quote" can do with one of the customer's requests: write a quote, send the draft, send a new quote (REVISE: a new version
+ * that replaces an open one, or follows one declined, withdrawn or expired), share the open one again, or nothing.
+ */
 export type QuoteAction='CREATE'|'SEND'|'REVISE'|'SHARE'|'NONE';
+/**
+ * `actions`: every action that applies, the main one first (`action` is the first, or NONE). An older server sends only `action`.
+ */
 export type QuoteOption={
   requestId:string;invitationId:string|null;eventType:string|null;categoryId:string|null;eventDate:string|null;city:string|null;
   locality:string|null;guestCount:number|null;quotation:{id:string;status:string;version:number}|null;action:QuoteAction;
+  actions?:QuoteAction[];
 };
 /** `canQuote` false: the customer has no request this partner can quote. */
 export type QuoteOptions={canQuote:boolean;options:QuoteOption[]};

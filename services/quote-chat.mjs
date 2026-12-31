@@ -30,6 +30,15 @@ export const REQUEST_ARRIVED = 'They’ve sent you a request. Tap the receipt ic
 export const QUOTE_SENT_CHECK = 'The customer has your quote, but the connection dropped before Keystone answered. If its card isn’t in your chat, share it again with Send quote.';
 /** Neither the answer nor a fresh read of the quote came back: nobody can tell yet whether it went out. */
 export const QUOTE_UNCONFIRMED = 'We couldn’t confirm whether your quote went out.';
+/**
+ * A new version of a quote, sent on its request: until the customer approves one, the partner may send a new quote at any time (while one
+ * is open, it replaces it; after one was declined, withdrawn or expired, it follows it). The words for it everywhere in the app.
+ */
+export const NEW_QUOTE = 'Send a new quote';
+/** A new quote written while the customer has an open one (sent or viewed): it is sent in one go, never left as a draft. */
+export const REPLACES_NOTE = 'Your new quote replaces the one they have.';
+/** A card's "Send a new quote" (or Revise) tapped when Keystone no longer takes one on that request (approved, another chosen, closed). */
+export const NO_NEW_QUOTE = 'You can’t send a new quote on this request now.';
 
 /**
  * Why the customer declined, as the partner reads it: the customer's own reasons (the same codes, said of them), or none. The customer
@@ -182,16 +191,18 @@ const STATUS = {
 
 /**
  * What the card says about the customer's answer: its status in words (with tone and icon), a line under it, the customer's own words
- * when they declined, and whether Revise is offered. A card for an older version says it was replaced, or (the newest card, while the
- * partner writes the next version) that a draft is in progress, rather than the answer to a version it does not show. An open quote on a
- * request the customer closed or cancelled reads "Request closed", with nothing to do.
+ * when they declined, and whether its button is offered (`revise`, with its words, `reviseLabel`): Revise once changes are asked, and "Send
+ * a new quote" once the quote was declined, withdrawn or expired and the summary says one can be sent now (`revisable`). A card for an older
+ * version says it was replaced, or (the newest card, while the partner writes the next version) that a draft is in progress, rather than
+ * the answer to a version it does not show, and offers nothing. On a request the customer closed or cancelled there is nothing to do: an
+ * open quote there reads "Request closed".
  *
  * `versions`: the versions this quotation has cards for in the chat (see cardVersions). With them, the newest card is the version last
  * sent, and an older card names the next card's version as the one that replaced it. Without them, the version just before the current
  * one is taken as the last sent.
  */
 export function cardStatus(ref, quote, versions) {
-  const base = { detail: '', note: '', revise: false, current: true };
+  const base = { detail: '', note: '', revise: false, reviseLabel: '', current: true };
   if (!quote) return { ...base, key: 'UNAVAILABLE', ...STATUS.UNAVAILABLE, current: false };
   const shown = Number(ref?.version) || 0, latest = Number(quote.version) || 0;
   const older = shown > 0 && latest > shown;
@@ -209,17 +220,22 @@ export function cardStatus(ref, quote, versions) {
       detail: latest ? `Version ${latest} isn’t sent yet.` : 'Not sent yet.' };
   }
   if (older) return replaced(after || latest);
+  // Declined, withdrawn or expired: a new quote can follow it, from the card's own button, only when Keystone says one can be sent now
+  // (`revisable`; false once another vendor's quote was approved, as that closes this partner's invitation). Never from the status alone:
+  // an older server leaves it out, and there declined is final.
+  const again = !closed && quote.revisable === true ? { revise: true, reviseLabel: NEW_QUOTE } : {};
   switch (quote.status) {
     case 'SELECTED': return { ...base, key: 'APPROVED', ...STATUS.APPROVED };
-    case 'REJECTED': return { ...base, key: 'DECLINED', label: declinedLabel(quote.closureReasonCode), tone: 'neutral', icon: 'x',
-      note: typeof quote.closureReason === 'string' ? quote.closureReason.trim() : '' };
-    case 'WITHDRAWN': return { ...base, key: 'WITHDRAWN', ...STATUS.WITHDRAWN };
-    case 'EXPIRED': return { ...base, key: 'EXPIRED', ...STATUS.EXPIRED };
+    // In red: the customer turned the quote down.
+    case 'REJECTED': return { ...base, key: 'DECLINED', label: declinedLabel(quote.closureReasonCode), tone: 'bad', icon: 'x',
+      note: typeof quote.closureReason === 'string' ? quote.closureReason.trim() : '', ...again };
+    case 'WITHDRAWN': return { ...base, key: 'WITHDRAWN', ...STATUS.WITHDRAWN, ...again };
+    case 'EXPIRED': return { ...base, key: 'EXPIRED', ...STATUS.EXPIRED, ...again };
     case 'SUPERSEDED': return { ...base, key: 'OTHER_CHOSEN', ...STATUS.OTHER_CHOSEN };
     case 'SENT': case 'VIEWED':
       // Its figures still show (they are what the customer was sent), but changes asked on it can no longer be answered.
       if (closed) return { ...base, key: 'REQUEST_CLOSED', ...STATUS.REQUEST_CLOSED };
-      if (quote.changeRequested) return { ...base, key: 'CHANGES', ...STATUS.CHANGES, revise: true };
+      if (quote.changeRequested) return { ...base, key: 'CHANGES', ...STATUS.CHANGES, revise: true, reviseLabel: 'Revise' };
       return { ...base, key: quote.status, ...STATUS[quote.status] };
     default: return { ...base, key: 'UNAVAILABLE', ...STATUS.UNAVAILABLE, current: false };
   }
@@ -272,20 +288,49 @@ export function isQuotePreview(last, meId) {
   return body === QUOTE_CARD_BODY && Boolean(meId) && last.senderId === meId;
 }
 
-/** What "Send quote" can do with each of the customer's requests. */
+/**
+ * What "Send quote" can do with each of the customer's requests. REVISE is a new version of the quote (Keystone's revise): it replaces an
+ * open one, or follows one declined, withdrawn or expired.
+ */
 export const QUOTE_ACTIONS = Object.freeze({
   CREATE: { label: 'Write a quote', icon: 'plus' },
   SEND: { label: 'Send your draft', icon: 'send' },
-  REVISE: { label: 'Revise your quote', icon: 'edit' },
+  REVISE: { label: NEW_QUOTE, icon: 'edit' },
   SHARE: { label: 'Share your quote again', icon: 'refresh' },
 });
 
-/** The same requests when the partner picked a PDF in the chat and sends it as the quote: write one with it, or put it in the draft or revision. */
+/** The same requests when the partner picked a PDF in the chat and sends it as the quote: write one with it, put it in the draft, or a new version. */
 export const FILE_QUOTE_ACTIONS = Object.freeze({
   CREATE: { label: 'Quote with this PDF', icon: 'doc' },
   SEND: { label: 'Use this PDF in your draft', icon: 'doc' },
-  REVISE: { label: 'Revise with this PDF', icon: 'edit' },
+  REVISE: { label: 'Send a new quote with this PDF', icon: 'edit' },
 });
+
+const KNOWN_ACTIONS = ['CREATE', 'SEND', 'REVISE', 'SHARE'];
+/** What a PDF picked in the chat can be the quote for: not sharing an open quote again (that posts the version they have). */
+const FILE_ACTIONS = ['CREATE', 'SEND', 'REVISE'];
+
+/**
+ * Every action a request allows, the main one first: Keystone's `actions` (an older server sends only `action`, so it is the one). Actions
+ * this app does not know, and those that need the quote (send, revise, share) when there is none, are left out.
+ */
+export function quoteActions(option) {
+  if (!option || typeof option !== 'object') return [];
+  const listed = Array.isArray(option.actions) ? option.actions : [option.action];
+  const quoted = typeof option.quotation?.id === 'string' && Boolean(option.quotation.id);
+  const out = [];
+  for (const action of listed) {
+    if (!KNOWN_ACTIONS.includes(action) || out.includes(action)) continue;
+    if (action !== 'CREATE' && !quoted) continue;
+    out.push(action);
+  }
+  return out;
+}
+
+/** What a PDF picked in the chat does with a request: the first of its actions that takes one, or null. */
+function fileAction(option) {
+  return quoteActions(option).find(action => FILE_ACTIONS.includes(action)) ?? null;
+}
 
 /** The two ways to write a new quote, offered in the Send quote sheet: the partner's own quotation document, or the details typed in. */
 export const QUOTE_WAYS = Object.freeze([
@@ -293,22 +338,32 @@ export const QUOTE_WAYS = Object.freeze([
   Object.freeze({ mode: 'items', label: 'Enter the details', detail: 'What you’ll provide and its price', icon: 'list' }),
 ]);
 
-/** The requests "Send quote" offers: those with something to do (a quote to write, send, revise or share again). */
+/**
+ * The requests "Send quote" offers: those with something to do (a quote to write, a draft to send, a new quote to send, or one to share
+ * again), each with every action it allows (`actions`, the main one first) and the main one as its `action`.
+ */
 export function quoteChoices(result) {
   const options = Array.isArray(result?.options) ? result.options : [];
-  return options.filter(option => {
-    if (!option || typeof option.requestId !== 'string' || !option.requestId) return false;
-    if (option.action === 'CREATE') return true;
-    return ['SEND', 'REVISE', 'SHARE'].includes(option.action) && typeof option.quotation?.id === 'string' && Boolean(option.quotation.id);
-  });
+  const out = [];
+  for (const option of options) {
+    if (!option || typeof option.requestId !== 'string' || !option.requestId) continue;
+    const actions = quoteActions(option);
+    if (actions.length) out.push({ ...option, action: actions[0], actions });
+  }
+  return out;
 }
 
 /**
- * The requests a PDF picked in the chat can be the quote for: one with no quote yet, a draft, or a quote to revise. Not an open quote with
- * nothing asked (SHARE): a sent quote is fixed until the customer asks for changes.
+ * The requests a PDF picked in the chat can be the quote for, each with what it does (`action`): a new quote, the draft, or a new version
+ * of the quote (an open one too: the PDF goes in the version that replaces it). Not a request whose only step is sharing its open quote again.
  */
 export function fileQuoteChoices(result) {
-  return quoteChoices(result).filter(option => option.action !== 'SHARE');
+  const out = [];
+  for (const option of quoteChoices(result)) {
+    const action = fileAction(option);
+    if (action) out.push({ ...option, action });
+  }
+  return out;
 }
 
 /**
@@ -321,29 +376,103 @@ export function offersFileQuote(control, result) {
   return result == null || fileQuoteChoices(result).length > 0;
 }
 
+/** What choosing an action does next in the Send quote sheet: a quote to write (new, or a new version) asks how ('ways'); the rest is done ('pick'). */
+export function actionStep(action) {
+  return action === 'CREATE' || action === 'REVISE' ? 'ways' : 'pick';
+}
+
 /**
- * What Send quote does with the requests it found (quoteChoices): nothing to do; straight to the one request's step; or the sheet, to pick
- * the request, or (the one request has no quote yet) to pick how to write it.
+ * What tapping a request in the Send quote sheet does: 'actions', choose between the things it allows (send a new quote, or share the one
+ * they have again); 'ways', choose how to write its quote (see actionStep); 'pick', its one step, at once. With a PDF picked in the chat
+ * there is nothing to choose: that PDF is the quote (fileQuoteChoices says what it does).
+ */
+export function requestStep(option, file = false) {
+  if (file) return 'pick';
+  const actions = quoteActions(option);
+  return actions.length > 1 ? 'actions' : actionStep(actions[0]);
+}
+
+/** The request with the action chosen for it in the sheet (one it allows) as its `action`, or null. */
+export function chooseAction(option, action) {
+  return quoteActions(option).includes(action) ? { ...option, action } : null;
+}
+
+/**
+ * What Send quote does with the requests it found (quoteChoices): nothing to do; straight to the one request's only step (send its draft,
+ * or share its quote again); or the sheet, to pick the request, what to do with it, or how to write its quote.
  */
 export function quotePick(choices) {
   const list = Array.isArray(choices) ? choices : [];
   if (!list.length) return { kind: 'none' };
-  if (list.length === 1 && list[0]?.action !== 'CREATE') return { kind: 'go', option: list[0] };
+  if (list.length === 1 && requestStep(list[0]) === 'pick') return { kind: 'go', option: list[0] };
   return { kind: 'sheet', options: list };
 }
 
 /**
- * The request the Send quote sheet opens on, already picked, at the choice of how to write it (QUOTE_WAYS): the only one, when it has no
- * quote yet. Null when the sheet starts with the requests, and always when a PDF was picked (that PDF is the quote).
+ * The request the Send quote sheet opens on, already picked: the only one, when tapping it would ask something next (what to do with it, or
+ * how to write its quote: requestStep). Null when the sheet starts with the requests, and always when a PDF was picked (that PDF is the quote).
  */
 export function sheetStart(options, file) {
-  return !file && Array.isArray(options) && options.length === 1 && options[0]?.action === 'CREATE' ? options[0] : null;
+  return !file && Array.isArray(options) && options.length === 1 && requestStep(options[0]) !== 'pick' ? options[0] : null;
+}
+
+/**
+ * Why a new quote, as the sheet says under "Send a new quote": they declined it, you withdrew it, it expired; for an open quote, they asked
+ * for changes (Keystone then puts the new quote first) or, when they did not, that it replaces the one they have.
+ */
+function newQuoteWhy(option) {
+  switch (option?.quotation?.status) {
+    case 'REJECTED': return 'They declined it';
+    case 'WITHDRAWN': return 'You withdrew it';
+    case 'EXPIRED': return 'It expired';
+    default: return quoteActions(option)[0] === 'REVISE' ? 'They asked for changes' : 'Replaces the one they have';
+  }
+}
+
+/** Under "Share your quote again" in the sheet. */
+const SHARE_DETAIL = 'Posts the quote they have in this chat again';
+
+/**
+ * The choices for a request that allows several things (requestStep 'actions'), the main one first: "Send a new quote" with why under it,
+ * and "Share your quote again".
+ */
+export function actionChoices(option) {
+  return quoteActions(option).map(action => {
+    const shown = quoteOptionAction(option, false, action);
+    return { action, label: shown.label, icon: shown.icon, sub: action === 'SHARE' ? SHARE_DETAIL : shown.why };
+  });
+}
+
+/**
+ * A request's line in the sheet's list, under its title: what tapping it does, with why ("Send a new quote · They declined it"); for one
+ * that allows several things, each of them ("Share your quote again or send a new quote"). `file`: what a PDF picked in the chat does with it.
+ */
+export function quoteOptionLine(option, file = false) {
+  const actions = file ? [] : quoteActions(option);
+  if (actions.length > 1) {
+    const labels = actions.map((action, index) => { const label = QUOTE_ACTIONS[action].label; return index ? label.charAt(0).toLowerCase() + label.slice(1) : label; });
+    const why = actions[0] === 'REVISE' ? newQuoteWhy(option) : '';
+    return { icon: QUOTE_ACTIONS[actions[0]].icon, sub: [labels.join(' or '), why].filter(Boolean).join(' · ') };
+  }
+  const shown = quoteOptionAction(option, file);
+  return shown ? { icon: shown.icon, sub: [shown.label, shown.why].filter(Boolean).join(' · ') } : null;
+}
+
+/**
+ * The request a card's "Send a new quote" (or Revise) is for, from the requests read again: its quote, as a new version (REVISE only, so the
+ * sheet opens at how to write it). Null when Keystone no longer takes one there (approved, another vendor chosen, the request closed).
+ */
+export function reviseChoice(result, quotationId) {
+  if (typeof quotationId !== 'string' || !quotationId) return null;
+  const option = quoteChoices(result).find(choice => choice.quotation?.id === quotationId && choice.actions.includes('REVISE'));
+  return option ? { ...option, action: 'REVISE', actions: ['REVISE'] } : null;
 }
 
 /**
  * The control beside the message box, from the customer's requests (GET …/quote-options): 'SEND' (Send quote) when one has something
- * to do; 'ASK' ("Ask them to send a request") when there is no request between them at all; none when every request is done with
- * (declined, approved or closed), and none while the answer is unknown. Contact sharing plays no part.
+ * to do (a declined quote too: a new one can follow it); 'ASK' ("Ask them to send a request") when there is no request between them at
+ * all; none when every request is done with (a quote approved, another vendor's chosen, or the request closed), and none while the answer
+ * is unknown. Contact sharing plays no part.
  */
 export function quoteControl(result) {
   if (!result || typeof result !== 'object' || !Array.isArray(result.options)) return null;
@@ -373,12 +502,15 @@ export function quoteOptionTitle(option) {
   return [words(option?.eventType) || 'Event request', area, eventDay(option?.eventDate)].filter(Boolean).join(' · ');
 }
 
-/** What tapping a request does, as the sheet says it, with a word on why when revising. `file`: a PDF picked in the chat goes with it. */
-export function quoteOptionAction(option, file = false) {
-  const action = (file ? FILE_QUOTE_ACTIONS : QUOTE_ACTIONS)[option?.action];
-  if (!action) return null;
-  const why = option.action === 'REVISE' ? (option.quotation?.status === 'EXPIRED' ? 'It expired' : 'They asked for changes') : '';
-  return { ...action, why };
+/**
+ * An action on a request as the sheet says it (by default its main one), with a word on why for a new quote. `file`: a PDF picked in the
+ * chat goes with it (by default the request's `action`, as fileQuoteChoices set it).
+ */
+export function quoteOptionAction(option, file = false, action) {
+  const which = action ?? (file ? (FILE_ACTIONS.includes(option?.action) ? option.action : fileAction(option)) : quoteActions(option)[0]);
+  const shown = (file ? FILE_QUOTE_ACTIONS : QUOTE_ACTIONS)[which];
+  if (!shown) return null;
+  return { ...shown, why: which === 'REVISE' ? newQuoteWhy(option) : '' };
 }
 
 /**
@@ -386,9 +518,10 @@ export function quoteOptionAction(option, file = false) {
  * back to; a draft's own screen (`open`), which checks its PDF and its date before it is sent in the chat; or sharing an open quote's card
  * again (`share`). Null when there is nothing to do.
  *
- * `how.mode`: how a new quote is written ('pdf': the partner's own PDF, picked as the form opens; 'items': the details typed in).
+ * `how.mode`: how a new quote, or a new version of one (REVISE: the revise form), is written ('pdf': the partner's own PDF, picked as the
+ * form opens; 'items': the details typed in). Without it a new version starts in the quote's own way.
  * `how.file`: the key of a PDF picked in the chat (see quote-files.mjs): the form opens in PDF mode with it, for a new quote, a draft (edited
- * in the form, so it is checked again before sending) or a revision. An open quote with nothing asked takes no PDF.
+ * in the form, so it is checked again before sending) or a new version. Sharing the quote they have again takes no PDF.
  */
 export function quoteStep(option, conversationId, how) {
   const quotationId = typeof option?.quotation?.id === 'string' ? option.quotation.id : '';
@@ -397,7 +530,7 @@ export function quoteStep(option, conversationId, how) {
   const withFile = file ? { mode: 'pdf', file } : {};
   switch (option?.action) {
     case 'CREATE': return option.requestId ? { kind: 'form', params: { inquiryId: option.requestId, conversationId, ...(file ? withFile : mode ? { mode } : {}) } } : null;
-    case 'REVISE': return quotationId ? { kind: 'form', params: { inquiryId: option.requestId, revisionOf: quotationId, conversationId, ...withFile } } : null;
+    case 'REVISE': return quotationId ? { kind: 'form', params: { inquiryId: option.requestId, revisionOf: quotationId, conversationId, ...(file ? withFile : mode ? { mode } : {}) } } : null;
     case 'SEND':
       if (!quotationId) return null;
       return file ? { kind: 'form', params: { inquiryId: option.requestId, revisionOf: quotationId, conversationId, ...withFile } } : { kind: 'open', quotationId };
@@ -477,10 +610,17 @@ export function sentAfterFailure(sendTried, quote) {
  * What the quote form says when it saved the quote but a later step failed (`reason`, already in words), from where the quote stands (see
  * chatSendOutcome). Null when nothing needs saying: it was sent and its card is in the chat, so the form goes back there as usual. `to` is
  * where the button goes: back to the chat, or to the quote.
+ *
+ * `replacing`: the new quote replaces one the customer has open (sent in one go, see replacesOpenQuote). Left a draft, it is not just
+ * saved: until it is sent the customer sees their quote being updated and can't approve it, so it says so and opens the draft to send it.
  */
-export function sendFailure({ sent, chat, carded = null, lost = false, reason, pdf }) {
+export function sendFailure({ sent, chat, carded = null, lost = false, reason, pdf, replacing = false }) {
   const why = typeof reason === 'string' && reason.trim() ? `${reason.trim()}\n\n` : '';
-  switch (chatSendOutcome({ sent, chat, carded, lost })) {
+  const outcome = chatSendOutcome({ sent, chat, carded, lost });
+  if (replacing && outcome === 'DRAFT') return { title: 'Your new quote isn’t sent yet',
+    body: `${why}Until you send it, the customer sees their quote being updated and can’t approve it. Open the draft to ${pdf ? 'add the PDF again and ' : ''}send it.`,
+    button: 'Open the draft', to: 'quote' };
+  switch (outcome) {
     case 'IN_CHAT': return null;
     case 'UNKNOWN': return { title: 'We couldn’t confirm your quote', body: `${why}${QUOTE_UNCONFIRMED} Open the quote to check.`, button: 'Open quote', to: 'quote' };
     case 'SENT_CHECK': return { title: 'Your quote was sent', body: QUOTE_SENT_CHECK, button: 'Back to chat', to: 'chat' };
@@ -493,6 +633,44 @@ export function sendFailure({ sent, chat, carded = null, lost = false, reason, p
 /** A request the customer closed or cancelled (or that became a booking): its open quotes can no longer be approved, changed or revised. */
 export function requestIsClosed(request) {
   return Boolean(request) && (request.status === 'CLOSED' || request.status === 'CONVERTED' || Boolean(request.withdrawnAt));
+}
+
+/**
+ * Whether a new version of a quote in this state replaces one the customer has open (sent or viewed). While it is written the customer
+ * sees their quote "being updated", so the form sends it in one go: no "Save as draft".
+ */
+export function replacesOpenQuote(status) {
+  return status === 'SENT' || status === 'VIEWED';
+}
+
+/**
+ * What a quote's own screen says about sending a new quote on its request (null: a quote that never takes one: approved, another vendor's
+ * chosen, or a draft, which is edited instead). A new quote replaces an open one, or follows one declined, withdrawn or expired, but it is
+ * offered (`offer`, with the line beside it) only when Keystone says it can be sent now: the quote's `revisable` (GET /quotations/:id),
+ * never its status alone. False or missing (an older server) offers nothing: no button and no line. `title` names what happened, for a
+ * screen that says it in a banner.
+ */
+export function quoteAgain(status, revisable) {
+  const replaces = replacesOpenQuote(status);
+  const title = Object.prototype.hasOwnProperty.call(ENDED, String(status ?? '')) ? ENDED[status] : '';
+  if (!replaces && !title) return null;
+  const offer = revisable === true;
+  return { offer, replaces, title, line: offer ? (replaces ? REPLACES_NOTE : 'You can still send them a new quote.') : '' };
+}
+const ENDED = Object.freeze({ REJECTED: 'The customer declined your quote', WITHDRAWN: 'You withdrew your quote', EXPIRED: 'Your quote expired' });
+/** A lead's quotes once none is a draft, open or approved: what is left was declined, withdrawn, expired or lost to another vendor. */
+const FINISHED = ['REJECTED', 'WITHDRAWN', 'EXPIRED', 'SUPERSEDED'];
+
+/**
+ * The quote a lead's "Send a new quote" would follow: the newest declined, withdrawn or expired one, when none of the lead's quotes is a
+ * draft, open or approved (those are the next step instead). Null otherwise. Whether a new quote can be sent is not this: it is that
+ * quote's own `revisable`, read with it (quoteAgain).
+ */
+export function endedQuote(quotes) {
+  const list = Array.isArray(quotes) ? quotes.filter(quote => quote && typeof quote === 'object') : [];
+  if (list.some(quote => !FINISHED.includes(quote.status))) return null;
+  const newest = [...list].sort((a, b) => (Number(b.version) || 0) - (Number(a.version) || 0));
+  return newest.find(quote => Object.prototype.hasOwnProperty.call(ENDED, quote.status) && typeof quote.id === 'string' && Boolean(quote.id)) ?? null;
 }
 
 /** How long a burst of quote changes (conversation:quote) is gathered before the chat reads them once. */

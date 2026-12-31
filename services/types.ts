@@ -14,6 +14,8 @@ export interface QuotationItem { id?:string;title:string;quantity:number;unitPri
 export type QuotationPaymentPolicyInput = { version:1;advanceAmountPaise:number;balanceDueAt?:string };
 export interface QuotationPayload { validUntil:string;currency?:string;paymentPolicy?:QuotationPaymentPolicyInput;taxAmount?:string;discountAmount?:string;inclusions?:string;exclusions?:string;paymentTerms?:string;cancellationTerms?:string;items:Array<Pick<QuotationItem,'title'|'quantity'|'unitPrice'>> }
 export interface Quotation { versions?:Array<Pick<Quotation,'version'|'totalAmount'|'validUntil'|'createdAt'>>;id:string;paymentPolicy?:{advanceAmountPaise?:number;outstandingBalancePaise?:number;totalPaise?:number;milestones?:Array<{key:string;amountPaise:number;dueCondition:string;dueAt:string|null}>}|null;inquiryId:string;providerId:string;status:QuotationStatus;version:number;currency:string;subtotal:string;taxAmount:string;discountAmount:string;totalAmount:string;validUntil:string;provider?:Provider;inquiry?:Inquiry;items:QuotationItem[];inclusions?:string|null;exclusions?:string|null;paymentTerms?:string|null;cancellationTerms?:string|null;createdAt?:string;updatedAt?:string;
+  /** For its partner (GET /quotations/:id): a new quote can be sent on it now. Left out by an older server, and in lists: false. */
+  revisable?:boolean;
   /** Why the customer declined it (REJECTED): a reason they picked, and their own words, if any. */
   closureReasonCode?:'PRICE'|'OTHER_VENDOR'|'PLANS_CHANGED'|'NOT_A_FIT'|'OTHER'|null;closureReason?:string|null }
 export type BookingStatus='REQUESTED'|'AWAITING_VENDOR'|'AWAITING_PAYMENT'|'CONFIRMED'|'CANCELLED'|'EXPIRED'|'IN_PROGRESS'|'COMPLETED'|'DISPUTED';

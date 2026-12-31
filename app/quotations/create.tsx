@@ -7,7 +7,7 @@ import { friendlyError, normalizeApiError } from '@/services/api';
 import { inquiries, quotations } from '@/services/client';
 import { partnerMessaging } from '@/services/partner-messaging';
 import { blockFromError, blockedNotice } from '@/services/chat-actions.mjs';
-import { answerLost, hasQuoteCard, sendFailure, sentAfterFailure } from '@/services/quote-chat.mjs';
+import { REPLACES_NOTE, answerLost, hasQuoteCard, replacesOpenQuote, sendFailure, sentAfterFailure } from '@/services/quote-chat.mjs';
 import { heldQuoteFile, releaseQuoteFile } from '@/services/quote-files.mjs';
 import { isUUID } from '@/services/provider-readiness.mjs';
 import type { PickedProviderFile } from '@/services/provider-media';
@@ -36,8 +36,12 @@ const blankLine = (): Line => ({ key: nextKey++, title: '', quantity: 1, unitPri
  *
  * Opened from a chat with the customer (`conversationId`), sending posts the quote there as a card, and the form goes back to that chat
  * (a draft too, to be sent from there with Send quote). A revision from a chat's card may come with only the quote (`revisionOf`).
- * From the chat's Send quote, `mode` says how the partner chose to write a new quote: 'pdf' opens the PDF picker straight away, 'items' the
- * details. From the chat's Document, `file` is the key of the PDF picked there (quote-files.mjs): the form opens in PDF mode with it.
+ * From the chat's Send quote, `mode` says how the partner chose to write a new quote (or a new version of one): 'pdf' opens the PDF picker
+ * straight away, 'items' the details. From the chat's Document, `file` is the key of the PDF picked there (quote-files.mjs): the form opens
+ * in PDF mode with it.
+ *
+ * A new version of a quote the customer has open (sent or viewed) replaces it, and while it is written they see theirs "being updated":
+ * so it is sent in one go, with no "Save as draft". After a decline, a withdrawal or expiry a new version can be kept as a draft as usual.
  */
 export default function QuotationForm() {
   const { inquiryId, revisionOf, conversationId, mode: askedMode, file: fileKey } = useLocalSearchParams<{ inquiryId: string; revisionOf?: string; conversationId?: string; mode?: string; file?: string }>();
@@ -144,6 +148,8 @@ export default function QuotationForm() {
     paymentPlan, customAdvance, eventDate: inquiry?.eventDate ?? null };
   const plan = planSummary(form);
   const problem = quoteProblem(form);
+  // A new version of the quote the customer has open: it replaces theirs, so it goes out in one go (never left as a draft).
+  const oneGo = !!source && replacesOpenQuote(source.status);
 
   const pickPdf = async () => {
     if (submitting.current) return;
@@ -208,6 +214,8 @@ export default function QuotationForm() {
       const said = sendFailure({
         sent: sentAfterFailure(sendTried, now), chat: !!chatId, carded: newest ? hasQuoteCard(newest, id, now?.version ?? savedVersion) : null,
         lost: answerLost(normalizeApiError(cause)), reason: block ? `${blockedNotice(block)?.title}.` : friendlyError(cause), pdf: !!pdf,
+        // Replacing an open quote: left a draft, the customer sees theirs being updated and can't approve it until this one is sent.
+        replacing: oneGo,
       });
       if (!said) { if (chatId) router.dismissTo(`/conversations/${encodeURIComponent(chatId)}` as never); return; }
       const open = chatId ? { pathname: '/quotations/[quotationId]', params: { quotationId: id, conversationId: chatId } } : `/quotations/${id}`;
@@ -221,11 +229,12 @@ export default function QuotationForm() {
   };
 
   const confirm = (send: boolean) => {
+    if (!send && oneGo) return;
     if (problem) { setError(problem); return; }
     const what = mode === 'pdf' ? `${inr(total)} with your PDF` : `about ${inr(totals.total)}`;
     Alert.alert(
       send ? (chatId ? 'Send this quote in the chat?' : 'Send this quote to the customer?') : 'Save as a draft?',
-      send ? `The customer can see it${chatId ? ' in your chat' : ''}, ${what}, right away. Keystone will calculate the final total.`
+      send ? `The customer can see it${chatId ? ' in your chat' : ''}, ${what}, right away.${oneGo ? ' It replaces the one they have.' : ''} Keystone will calculate the final total.`
         : `Only you can see a draft. Keystone will calculate the final total; send it when you’re ready${chatId ? ' with Send quote in the chat' : ''}.`,
       [{ text: 'Cancel', style: 'cancel' }, { text: send ? 'Send' : 'Save draft', onPress: () => void submit(send) }],
     );
@@ -245,7 +254,8 @@ export default function QuotationForm() {
       {problem && !busy ? <Text accessibilityLiveRegion="polite" style={[type.sub, { color: t.secondary, textAlign: 'center' }]}>{problem}</Text> : null}
       <Button label={step ? STEP_LABEL[step] : revisionOf ? 'Send revised quote' : chatId ? 'Send in chat' : 'Send to customer'} icon="send" busy={busy}
         disabled={busy || !!problem} onPress={() => confirm(true)} />
-      <Button label="Save as draft" variant="ghost" size="sm" disabled={busy || !!problem} onPress={() => confirm(false)} />
+      {oneGo ? <Text style={[type.sub, { color: t.secondary, textAlign: 'center' }]}>{REPLACES_NOTE}</Text>
+        : <Button label="Save as draft" variant="ghost" size="sm" disabled={busy || !!problem} onPress={() => confirm(false)} />}
     </View>
   );
 
