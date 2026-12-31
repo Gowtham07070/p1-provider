@@ -118,8 +118,8 @@ test('sign-in 403 without context (an older backend) still opens the code step, 
   assert.deepEqual(outcome.pending, { email: 'asha@lotus.in', signUpTicket: null, codeSent: false, expiresInMinutes: null });
 });
 
-test('sign-in 401 (wrong password) shows Keystone’s line and nothing about the account; other failures read plainly', () => {
-  assert.deepEqual(signInFailure(wrongPassword(), 'asha@lotus.in'), { kind: 'error', message: 'Invalid email or password.' });
+test('sign-in 401 (wrong password) reads as on the customer app, outlines the password, and says nothing about the account; other failures read plainly', () => {
+  assert.deepEqual(signInFailure(wrongPassword(), 'asha@lotus.in'), { kind: 'error', message: 'Wrong email or password.', passwordRejected: true });
   assert.deepEqual(signInFailure(unavailable()), { kind: 'error', message: GENERIC_SIGN_IN });
   assert.deepEqual(signInFailure(new Error('Network Error')), { kind: 'error', message: GENERIC_SIGN_IN });
   // A different 403 is not mistaken for the code step.

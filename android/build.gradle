@@ -8,6 +8,8 @@ buildscript {
   dependencies {
     classpath('com.android.tools.build:gradle')
     classpath('com.facebook.react:react-native-gradle-plugin')
+    // Firebase Cloud Messaging (push notifications): reads google-services.json; applied in app/build.gradle only when that file exists.
+    classpath('com.google.gms:google-services:4.4.2')
     def kotlinVersion = findProperty('android.kotlinVersion')
     classpath(kotlinVersion ? "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion" : 'org.jetbrains.kotlin:kotlin-gradle-plugin')
   }

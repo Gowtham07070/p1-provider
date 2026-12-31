@@ -35,8 +35,9 @@ test('in dark mode every text and control colour is readable where the app uses 
 
 test('nothing draws white text on the light dark-mode teal', async () => {
   const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
-  const [messages, profile, bell] = await Promise.all([read('app/(tabs)/messages.tsx'), read('app/(tabs)/profile.tsx'), read('components/NotificationBell.tsx')]);
-  assert.match(messages, /backgroundColor:t\.link\}\]\}><Text style=\{\[styles\.unreadText,\{color:t\.onLink\}\]\}>/);
+  const [row, profile, bell] = await Promise.all([read('components/ConvoRow.tsx'), read('app/(tabs)/profile.tsx'), read('components/NotificationBell.tsx')]);
+  // The unread count in a chat row (Messages and Archived).
+  assert.match(row, /backgroundColor:t\.link\}\]\}><Text style=\{\[styles\.countText,\{color:t\.onLink\}\]\}>/);
   assert.match(profile, /\{ color: t\.onLink \}/);
   assert.match(bell, /backgroundColor: t\.badge/);
 });

@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { NotificationBell } from '@/components/NotificationBell';
 import { useAuth } from '@/providers/AuthProvider';
 import { watchConversation, resumeConversations, pauseConversations } from '@/realtime/conversations';
@@ -9,13 +9,14 @@ import { chatCache } from '@/services/chat-cache';
 import { partnerMessaging, type ChatAction, type PartnerConversation } from '@/services/partner-messaging';
 import { applyChatAction, chatActionError, orderChats, rowsAfterPage, withLocalChanges } from '@/services/chat-actions.mjs';
 import { ChatActionsSheet } from '@/components/ChatActionsSheet';
+import { ConvoRow } from '@/components/ConvoRow';
 import { chatTitle, hasConversation, previewText } from '@/services/chat-view.mjs';
-import { conversationKind, conversationTime } from '@/services/tab-view.mjs';
-import { Avatar, Banner, Button, Chip, ChipRow, Field, Group, Icon, Loadable, Screen, Skeleton, StateView, type, useTokens, LoadError } from '@/ui';
+import { Banner, Button, Group, Icon, Loadable, LoadError, Screen, Skeleton, StateView, useTokens } from '@/ui';
 
 /**
- * Messages (v2): the conversations Keystone has authorised this partner to join, newest first, with unread counts. Updates arrive live
- * (and every 30 s as a fallback); older conversations load at the end.
+ * Messages, laid out as in the customer app: search, Keystone Support pinned at the top, the Archived row, then the chats Keystone has
+ * authorised this partner to join, newest first, with unread counts. Updates arrive live (and every 30 s as a fallback); older
+ * conversations load at the end.
  */
 export default function PartnerMessages(){
   const t=useTokens();const {user}=useAuth();
@@ -29,7 +30,6 @@ export default function PartnerMessages(){
     chatCache.prefetch(user.id,rows.map(row=>row.id));
   },[user?.id,rows,busy]);
   const [moreBusy,setMoreBusy]=useState(false);
-  const [refreshing,setRefreshing]=useState(false);
   const [error,setError]=useState('');
   const [moreError,setMoreError]=useState('');
   const [reload,setReload]=useState(0);
@@ -37,7 +37,6 @@ export default function PartnerMessages(){
   const cursor=useRef<string|null>(null);
   const activeOwner=useRef(user?.id);activeOwner.current=user?.id;
   const refreshLock=useRef(false),lastRealtimeRefresh=useRef(0);
-  const [live,setLive]=useState(false);
   // Chat actions (long press): the chat whose options are open, how many chats are archived, and what did not go through.
   const [menuFor,setMenuFor]=useState<PartnerConversation|null>(null);
   const [archivedCount,setArchivedCount]=useState(0),[archivedMore,setArchivedMore]=useState(false);
@@ -81,10 +80,10 @@ export default function PartnerMessages(){
       appliedSeq.current=seq;
       setRows(shape(result,startedAt));cursor.current=result.at(-1)?.cursor||null;setHasMore(result.length===30&&!!cursor.current);
     }).catch(cause=>{if(!abort.signal.aborted&&activeOwner.current===owner&&seq>appliedSeq.current)setError(friendlyError(cause))})
-      .finally(()=>{if(!abort.signal.aborted){setBusy(false);setRefreshing(false)}});
+      .finally(()=>{if(!abort.signal.aborted)setBusy(false)});
     return()=>abort.abort();
   },[user?.id,reload]));
-  const refresh=()=>{setRefreshing(true);setReload(x=>x+1)};
+  const retry=()=>setReload(x=>x+1);
   const watchIds=rows.slice(0,30).map(row=>row.id).join('|');
   useFocusEffect(useCallback(()=>{
     if(!user?.id)return;
@@ -108,11 +107,10 @@ export default function PartnerMessages(){
       onMessage:refreshFromRealtime,onEdited:refreshFromRealtime,onWithdrawn:refreshFromRealtime,
       onModerated:refreshFromRealtime,onRead:refreshFromRealtime,onSystem:refreshFromRealtime,
       onReconcile:refreshFromRealtime,onAccessRevoked:refreshFromRealtime,
-      onStatus:status=>setLive(status==='online'),
     }));
     const lifecycle=AppState.addEventListener('change',state=>{if(state==='active'){resumeConversations();refreshFromRealtime()}else if(state==='background')pauseConversations()});
     const fallback=setInterval(()=>{if(AppState.currentState==='active')refreshFromRealtime()},30000);
-    return()=>{handlers.forEach(remove=>remove());lifecycle.remove();clearInterval(fallback);setLive(false)};
+    return()=>{handlers.forEach(remove=>remove());lifecycle.remove();clearInterval(fallback)};
   },[user?.id,watchIds]));
 
   const loadMore=async()=>{
@@ -179,115 +177,77 @@ export default function PartnerMessages(){
     }
     refreshQuietly(owner);
   };
-  const [search,setSearch]=useState('');
-  const [filter,setFilter]=useState<ChatFilter>('ALL');
+  const [query,setQuery]=useState('');
   const me=user?.id;
+  // Keystone Support is the partner's one support chat: pinned at the top by itself, never in the list below (as in the customer app).
+  const support=useMemo(()=>rows.find(row=>row.type==='CUSTOMER_SUPPORT')??null,[rows]);
   // A customer is listed only once someone has written. Tapping "Message" opens an empty chat on the server; it is still fetched and watched
   // (rows), so it appears here the moment its first message arrives.
-  const visible=useMemo(()=>rows.filter(hasConversation),[rows]);
-  // With the last chat archived or deleted, the search box and chips go with it: start again from all chats, so nothing stays hidden.
-  useEffect(()=>{if(!visible.length){setFilter('ALL');setSearch('')}},[visible.length]);
-  // As in WhatsApp, archived chats wait behind one row at the top of the chats (shown also when every other chat is archived).
-  const archivedLabel=archivedMore?'30+':archivedCount;
-  const archivedRow=((archivedCount||archivedMore)&&(!visible.length||filter==='ALL'&&!search.trim())?<View style={{marginTop:10}}><Group inset={78}>
-          <Pressable onPress={()=>router.push('/conversations/archived' as never)} accessibilityRole="button" accessibilityLabel={`Archived chats, ${archivedLabel}`}>
-            {({pressed})=><View style={[styles.row,pressed&&{backgroundColor:t.press}]}>
-              <View style={styles.archivedIcon}><Icon name="archive" size={22} color={t.secondary} strokeWidth={1.9}/></View>
-              <Text style={[type.bodyStrong,styles.title,{color:t.ink}]}>Archived</Text>
-              <Text style={[type.sub,{color:t.secondary}]}>{archivedLabel}</Text>
-            </View>}
-          </Pressable>
-        </Group></View>:null);
-  const totalUnread=useMemo(()=>rows.reduce((sum,item)=>sum+Math.max(item.unreadCount||0,0),0),[rows]);
-  const counts=useMemo(()=>({ALL:visible.length,UNREAD:visible.filter(r=>(r.unreadCount||0)>0).length,CUSTOMER:visible.filter(r=>chatGroup(r.type)==='CUSTOMER').length,BOOKING:visible.filter(r=>chatGroup(r.type)==='BOOKING').length,
-    EVENT:visible.filter(r=>chatGroup(r.type)==='EVENT').length,SUPPORT:visible.filter(r=>chatGroup(r.type)==='SUPPORT').length}),[visible]);
-  const shown=useMemo(()=>{
-    const q=search.trim().toLowerCase();
-    return visible.filter(r=>(filter==='ALL'||(filter==='UNREAD'?(r.unreadCount||0)>0:chatGroup(r.type)===filter))
-      &&(!q||[chatTitle(r,me),previewText(r,me),conversationKind(r.type)].some(v=>v.toLowerCase().includes(q))));
-  },[visible,filter,search,me]);
-  return <Screen tabs header={{kind:'root',title:'Messages',sub:!visible.length?'Customers and event teams':totalUnread?`${totalUnread} unread ${totalUnread===1?'message':'messages'}`:live?'All caught up':'Customers and event teams',right:<NotificationBell filled/>,icon:'chat'}}
-    refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={t.link} colors={[t.link]}/>}>
-    {visible.length?<>
-      <Field label="Search chats" hideLabel leadingIcon="search" value={search} onChangeText={setSearch} placeholder="Search chats"
-        returnKeyType="search" autoCorrect={false} clearButtonMode="while-editing"/>
-      <View style={{marginTop:10,marginBottom:4}}>
-        <ChipRow>{CHAT_FILTERS.filter(([value])=>value==='ALL'||value==='UNREAD'||counts[value]>0).map(([value,label])=>
-          <Chip key={value} label={label} count={value==='ALL'?undefined:counts[value]} selected={filter===value} onPress={()=>setFilter(value)}/>)}</ChipRow>
-      </View>
-    </>:null}
-    <Loadable loading={busy&&!rows.length} skeleton={<View style={{gap:12,marginTop:8}}><Skeleton height={72} radius={14}/><Skeleton height={72} radius={14}/><Skeleton height={72} radius={14}/></View>}>{()=>(
-      error&&!visible.length?<LoadError title="Messages didn’t load" error={error} onRetry={refresh} />
-      :!visible.length?<>{archivedRow}<StateView icon="chat" title="No conversations yet"
-          body="A chat appears here once a message is sent in it, by you, a customer or the Keystone team. A lead invitation alone does not open a chat with the customer."/></>
-      :<>
-        {error?<View style={{marginBottom:12}}><Banner tone="warn" icon="alert">{error}</Banner></View>:null}
-        {actionError?<View style={{marginBottom:12}}><Banner tone="bad" icon="alert">{actionError}</Banner></View>:null}
-        {archivedRow}
-        {shown.length?<View style={{marginTop:10}}><Group inset={78}>
-          {shown.map(item=>{
-            const title=chatTitle(item,me);
-            const preview=previewText(item,me);
-            const unread=Math.max(item.unreadCount||0,0);
-            const when=item.updatedAt?conversationTime(item.updatedAt):'';
-            const icon=chatGroup(item.type)==='EVENT'?'users':chatGroup(item.type)==='SUPPORT'?'lifebuoy':null;
-            return <Pressable key={item.id} onPress={()=>router.push(`/conversations/${encodeURIComponent(item.id)}` as never)} accessibilityRole="button"
-              onLongPress={()=>setMenuFor(item)} delayLongPress={350} accessibilityHint="Long press for pin, archive, block and delete"
-              accessibilityActions={[{name:'longpress',label:'Chat options'}]} onAccessibilityAction={event=>{if(event.nativeEvent.actionName==='longpress')setMenuFor(item)}}
-              accessibilityLabel={`${title}, ${conversationKind(item.type)}, ${item.pinned?'pinned, ':''}${unread?`${unread} unread, `:''}${preview}, ${when}`}>
-              {({pressed})=><View style={[styles.row,pressed&&{backgroundColor:t.press}]}>
-                <Avatar label={title} icon={icon} seed={item.id} size={52}/>
-                <View style={styles.body}>
-                  <View style={styles.top}>
-                    <Text numberOfLines={1} style={[type.bodyStrong,styles.title,{color:t.ink}]}>{title}</Text>
-                    <Text style={[styles.when,{color:unread?t.link:t.tertiary,fontWeight:unread?'700':'400'}]}>{when}</Text>
-                  </View>
-                  <View style={styles.top}>
-                    <Text numberOfLines={1} style={[type.sub,styles.title,{color:unread?t.ink:t.secondary,fontWeight:unread?'600':'400'}]}>{preview}</Text>
-                    {item.pinned?<Icon name="tack" size={15} color={t.tertiary} strokeWidth={2}/>:null}
-                    {item.muted?<Icon name="bell" size={14} color={t.tertiary}/>:null}
-                    {unread?<View style={[styles.unread,{backgroundColor:t.link}]}><Text style={[styles.unreadText,{color:t.onLink}]}>{unread>99?'99+':unread}</Text></View>:null}
-                  </View>
-                </View>
-              </View>}
-            </Pressable>;
-          })}
-        </Group></View>:<StateView icon="search" title="No matching chats" body="Try another name or word, or pick a different filter."
-            actionLabel="Clear search and filters" onAction={()=>{setFilter('ALL');setSearch('')}}/>}
-        {hasMore||moreError?<View style={{gap:10,marginTop:14}}>
-          {moreError?<Banner tone="bad" icon="alert">{moreError}</Banner>:null}
-          <Button label={moreBusy?'Loading…':'Show older conversations'} variant="secondary" busy={moreBusy} onPress={()=>void loadMore()}/>
-        </View>:null}
-      </>)}</Loadable>
-    {menuFor?<ChatActionsSheet item={menuFor} name={chatTitle(menuFor,me)} onClosed={()=>setMenuFor(null)} onAction={key=>void act(menuFor,key)}/>:null}
-    <View style={styles.footRow}>
-      <Icon name="lock" size={14} color={t.tertiary}/>
-      <Text style={[type.foot,{color:t.secondary,flex:1}]}>Only people in a chat can read it. Phone numbers and links open up once Keystone confirms the booking.</Text>
+  const visible=useMemo(()=>rows.filter(row=>row.type!=='CUSTOMER_SUPPORT'&&hasConversation(row)),[rows]);
+  const q=query.trim().toLowerCase();
+  const searching=Boolean(q);
+  const matches=(item:PartnerConversation)=>[chatTitle(item,me),previewText(item,me)].some(v=>v.toLowerCase().includes(q));
+  const shown=useMemo(()=>searching?visible.filter(matches):visible,[visible,q,me]);
+  const showSupport=!searching||(support?.lastMessage?matches(support):false)||['keystone support','customer care','support'].some(name=>name.includes(q));
+  const navigating=useRef(false);
+  useFocusEffect(useCallback(()=>{navigating.current=false},[]));
+  const open=(path:string)=>{if(navigating.current)return;navigating.current=true;router.push(path as never)};
+  // Before the first time, Keystone Support has no chat yet: the chat screen opens it (once; Keystone returns the same one ever after).
+  const openSupport=()=>open(support?`/conversations/${encodeURIComponent(support.id)}`:'/conversations/support');
+  // As in WhatsApp, archived chats wait behind one row at the top of the chats.
+  const archivedLabel=archivedMore?`${archivedCount}+`:String(archivedCount);
+  const loading=busy&&!rows.length;
+  const archivedRow=(archivedCount||archivedMore)&&!searching?<Group inset={72} style={{marginTop:showSupport?12:16}}>
+    <Pressable onPress={()=>open('/conversations/archived')} accessibilityRole="button" accessibilityLabel={`Archived chats, ${archivedLabel}`}
+      style={({pressed})=>[styles.archivedRow,pressed?{backgroundColor:t.press}:null]}>
+      <View style={styles.archivedIcon}><Icon name="archive" size={22} color={t.secondary} strokeWidth={1.9}/></View>
+      <Text style={[styles.archivedText,{color:t.ink}]}>Archived</Text>
+      <Text style={[styles.archivedCount,{color:t.secondary}]}>{archivedLabel}</Text>
+    </Pressable>
+  </Group>:null;
+  return <Screen tabs header={{kind:'root',title:'Messages',right:<NotificationBell filled/>,icon:'chat'}}>
+    <View style={[styles.search,{backgroundColor:t.subtle}]}>
+      <Icon name="search" size={19} color={t.secondary}/>
+      <TextInput value={query} onChangeText={setQuery} accessibilityLabel="Search messages" returnKeyType="search" placeholder="Search" placeholderTextColor={t.secondary}
+        autoCorrect={false} style={[styles.searchInput,{color:t.ink}]}/>
+      {query?<Pressable onPress={()=>setQuery('')} accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={10}><Icon name="x" size={18} color={t.secondary}/></Pressable>:null}
     </View>
+    {error&&visible.length?<View style={{marginTop:16}}><Banner tone="bad" icon={null} action={<Button label="Try again" variant="secondary" size="sm" onPress={retry}/>}>{error}</Banner></View>:null}
+    {actionError?<View style={{marginTop:16}}><Banner tone="bad" icon={null} action={<Button label="OK" variant="ghost" size="sm" onPress={()=>setActionError('')}/>}>{actionError}</Banner></View>:null}
+    {showSupport?<>
+      <View style={styles.pinned}><Icon name="bookmark" size={14} color={t.secondary}/><Text style={[styles.pinnedText,{color:t.secondary}]}>Pinned</Text></View>
+      <Group inset={72}>
+        <ConvoRow support name="Keystone Support" item={support} fallback={support?.lastMessage?undefined:'Message the Keystone support team.'} me={me} onPress={openSupport}/>
+      </Group>
+    </>:null}
+    {/* The chats wait behind the skeleton gate (no flash of placeholders on a fast load); nothing loaded and a failure: the shared page
+        that says why, and comes back by itself when the phone is online again. */}
+    <Loadable loading={loading} skeleton={<View accessibilityLabel="Loading conversations" accessibilityRole="progressbar" style={{marginTop:12}}><Group inset={72}>{[0,1,2].map(i=><View key={i} style={styles.row}><Skeleton width={46} height={46} radius={23}/><View style={{flex:1,gap:8}}><Skeleton width="55%" height={14}/><Skeleton width="82%" height={12}/></View></View>)}</Group></View>}>{()=><>
+      {archivedRow}
+      {error&&!visible.length?<LoadError title="Messages didn’t load" error={error} onRetry={retry}/>
+        :shown.length?<Group inset={72} style={{marginTop:archivedRow?8:showSupport?12:16}}>
+          {shown.map(item=><ConvoRow key={item.id} name={chatTitle(item,me)} item={item} me={me} onPress={()=>open(`/conversations/${encodeURIComponent(item.id)}`)} onLongPress={()=>setMenuFor(item)}/>)}
+        </Group>
+        :searching&&!showSupport?<StateView icon="search" title="No matching conversations" body="Try another name or word."/>
+        :!searching?<Text style={[styles.note,{color:t.tertiary}]}>Customer chats show once someone writes</Text>:null}
+      {hasMore||moreError?<View style={{gap:10,marginTop:12}}>
+        {moreError?<Banner tone="bad" icon={null}>{moreError}</Banner>:null}
+        <Button label={moreBusy?'Loading…':'Load earlier conversations'} variant="secondary" busy={moreBusy} onPress={()=>void loadMore()}/>
+      </View>:null}
+    </>}</Loadable>
+    {menuFor?<ChatActionsSheet item={menuFor} name={chatTitle(menuFor,me)} onClosed={()=>setMenuFor(null)} onAction={key=>void act(menuFor,key)}/>:null}
   </Screen>;
 }
 
-type ChatFilter='ALL'|'UNREAD'|'CUSTOMER'|'BOOKING'|'EVENT'|'SUPPORT';
-const CHAT_FILTERS:readonly [ChatFilter,string][]=[['ALL','All'],['UNREAD','Unread'],['CUSTOMER','Customers'],['BOOKING','Bookings'],['EVENT','Events'],['SUPPORT','Support']];
-/** Which filter a chat falls under. */
-function chatGroup(type?:string|null):Exclude<ChatFilter,'ALL'|'UNREAD'>|'OTHER'{
-  const kind=String(type??'').toUpperCase();
-  if(kind==='BOOKING_DIRECT')return 'BOOKING';
-  // A customer's chat outside any booking (they or you wrote first, before or after a booking).
-  if(kind==='DIRECT')return 'CUSTOMER';
-  if(kind==='EVENT_COORDINATION'||kind==='SHARED_EVENT')return 'EVENT';
-  if(kind==='CUSTOMER_SUPPORT'||kind==='CUSTOMER_ADMIN'||kind==='DISPUTE')return 'SUPPORT';
-  return 'OTHER';
-}
-
 const styles=StyleSheet.create({
-  row:{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:12,paddingHorizontal:14},
-  body:{flex:1,minWidth:0,gap:3,justifyContent:'center'},
-  top:{flexDirection:'row',alignItems:'center',gap:8},
-  title:{flex:1,minWidth:0},
-  when:{fontSize:12.5},
-  unread:{minWidth:22,height:22,borderRadius:11,alignItems:'center',justifyContent:'center',paddingHorizontal:6},
-  unreadText:{fontSize:12,fontWeight:'700'},
-  footRow:{flexDirection:'row',gap:8,alignItems:'flex-start',marginTop:18},
-  archivedIcon:{width:52,alignItems:'center'},
+  search:{flexDirection:'row',alignItems:'center',gap:9,minHeight:44,paddingHorizontal:12,borderRadius:12},
+  searchInput:{flex:1,minWidth:0,fontSize:18,minHeight:44,outlineStyle:'none'} as object,
+  pinned:{flexDirection:'row',alignItems:'center',gap:5,marginTop:16,marginHorizontal:4,marginBottom:8},
+  pinnedText:{fontSize:12,lineHeight:16.5},
+  row:{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:11,paddingHorizontal:14},
+  archivedRow:{flexDirection:'row',alignItems:'center',gap:12,minHeight:56,paddingVertical:8,paddingHorizontal:14},
+  archivedIcon:{width:46,alignItems:'center'},
+  archivedText:{flex:1,fontSize:16,lineHeight:22,fontWeight:'600'},
+  archivedCount:{fontSize:14,lineHeight:19},
+  note:{fontSize:14,lineHeight:19,textAlign:'center',marginTop:20},
 });

@@ -9,6 +9,8 @@ type FieldProps = Omit<TextInputProps, 'style'> & {
   optional?: boolean;
   hint?: string;
   error?: string;
+  /** Shows the error ring without a message, when the message is shown elsewhere (a wrong password, said in the form's banner). */
+  invalid?: boolean;
   prefix?: string;
   leadingIcon?: IconName;
   trailing?: ReactNode;
@@ -21,13 +23,14 @@ type FieldProps = Omit<TextInputProps, 'style'> & {
 };
 
 /** Labelled text field from the v2 design: focus ring, hint below, error replaces the hint. */
-export const Field = forwardRef<ComponentRef<typeof TextInput>, FieldProps>(function Field({ label, hideLabel, lines, optional, hint, error, prefix, leadingIcon, trailing, secureToggle, secureTextEntry, onFocus, onBlur, ...input }, ref) {
+export const Field = forwardRef<ComponentRef<typeof TextInput>, FieldProps>(function Field({ label, hideLabel, lines, optional, hint, error, invalid, prefix, leadingIcon, trailing, secureToggle, secureTextEntry, onFocus, onBlur, ...input }, ref) {
   const t = useTokens();
   const [focused, setFocused] = useState(false);
   const [hidden, setHidden] = useState(true);
   const secure = secureToggle ? hidden : secureTextEntry;
   // At rest the box has a clear control edge (the same as chips), so every field is easy to see.
-  const ring = error ? t.danger : focused ? t.link : t.controlEdge;
+  const flagged = !!error || !!invalid;
+  const ring = flagged ? t.danger : focused ? t.link : t.controlEdge;
   return (
     <View style={{ marginTop: hideLabel ? 0 : 16 }}>
       {hideLabel ? null : (
@@ -36,7 +39,7 @@ export const Field = forwardRef<ComponentRef<typeof TextInput>, FieldProps>(func
           {optional ? <Text style={{ color: t.secondary, fontWeight: '400' }}> (optional)</Text> : null}
         </Text>
       )}
-      <View style={[styles.box, { backgroundColor: t.surface, borderColor: ring, borderWidth: error || focused ? 2 : 1, paddingHorizontal: error || focused ? 13 : 14 }]}>
+      <View style={[styles.box, { backgroundColor: t.surface, borderColor: ring, borderWidth: flagged || focused ? 2 : 1, paddingHorizontal: flagged || focused ? 13 : 14 }]}>
         {leadingIcon ? <Icon name={leadingIcon} size={20} color={t.tertiary} /> : null}
         {prefix ? <Text style={[styles.prefix, { color: t.secondary, borderRightColor: t.separator }]}>{prefix}</Text> : null}
         <TextInput

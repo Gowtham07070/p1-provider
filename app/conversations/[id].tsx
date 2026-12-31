@@ -1,6 +1,7 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { AppState, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { keyboardBehavior, setKeyboardBackdrop, useKeyboardVisible } from '@/ui/keyboard';
@@ -15,13 +16,14 @@ import { chatCache, mergeMessages } from '@/services/chat-cache';
 import { partnerMessaging, type ChatAction, type PartnerConversationDetails, type PartnerMessage } from '@/services/partner-messaging';
 import { blockFromError, blockedNotice, chatActionError, chatActions } from '@/services/chat-actions.mjs';
 import { ChatActionsSheet } from '@/components/ChatActionsSheet';
+import { avatarColors } from '@/components/ConvoRow';
 import { MEDIA_WIDTH, MessageMedia } from '@/components/chat/MessageMedia';
 import { ChatMediaModals, useChatMedia, type ShownMessage } from '@/components/chat/useChatMedia';
 import { mediaSummary, messageMedia } from '@/services/chat-media.mjs';
 import { isUUID, safeMessageBody } from '@/services/provider-readiness.mjs';
 import { conversationKind } from '@/services/tab-view.mjs';
 import { ChatWallpaper, chatWallpaperColors } from '@/ui/ChatWallpaper';
-import { Avatar, Icon, LoadError, Screen, type, useTokens, type IconName } from '@/ui';
+import { Button, GRADIENT_120, Icon, LoadError, Logo, Screen, useTokens } from '@/ui';
 
 // This UUID is a stable retry identifier, not an authentication secret.
 const newClientId=()=> 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{
@@ -29,7 +31,31 @@ const newClientId=()=> 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=
   return (c==='x'?n:n&3|8).toString(16);
 });
 
-export default function ConversationDetails(){
+/** `/conversations/support` (Keystone Support pinned in Messages, before its chat exists) opens the partner's one support chat first. */
+export default function ConversationScreen(){
+  const {id}=useLocalSearchParams<{id?:string}>();
+  return id==='support'?<OpenSupport/>:<ConversationDetails/>;
+}
+
+/**
+ * Keystone opens the partner's support chat (the same one every time after the first) and the chat takes this screen's place, so Back
+ * still goes to Messages. A failure says why, with Try again.
+ */
+function OpenSupport(){
+  const [error,setError]=useState('');
+  const [attempt,setAttempt]=useState(0);
+  useEffect(()=>{
+    const ctrl=new AbortController();
+    setError('');
+    void partnerMessaging.support(ctrl.signal).then(chat=>{if(!ctrl.signal.aborted)router.replace(`/conversations/${encodeURIComponent(chat.id)}` as never)})
+      .catch(cause=>{if(!ctrl.signal.aborted)setError(friendlyError(cause))});
+    return()=>ctrl.abort();
+  },[attempt]);
+  if(error)return <Screen header={{kind:'back',backLabel:'Messages',title:'Keystone Support'}}><LoadError title="Keystone Support didn’t open" error={error} onRetry={()=>setAttempt(x=>x+1)}/></Screen>;
+  return <Loading variant="chat" label="Opening Keystone Support…"/>;
+}
+
+function ConversationDetails(){
   const {id}=useLocalSearchParams<{id?:string}>();
   const t=useTokens(),{scheme}=useTheme(),{user}=useAuth();
   // Opens drawn from the cache, like WhatsApp: the chat as last seen (or its row in the chat list, for the header), refreshed behind.
@@ -64,7 +90,7 @@ export default function ConversationDetails(){
     shownFor.current=key;
     const next=chatCache.thread(user?.id,id);
     setConversation(next?.details);setItems(next?.messages??[]);setNextCursor(next?.nextCursor??null);
-    setDraft('');setError('');setSendError('');setNotice('');setTyping(false);setOtherReadSeq(0);setMenuOpen(false);
+    setDraft('');setError('');setSendError('');setNotice('');setTyping(false);setOtherReadSeq(0);setMenuOpen(false);setAvatarOpen(false);
     lastSeq.current=Math.max(0,...(next?.messages??[]).map(m=>Number(m.seq)||0));draftKey.current=null;setLive('connecting');
   },[id,user?.id]);
   // Whatever this chat shows is kept for the next time it opens.
@@ -231,6 +257,8 @@ export default function ConversationDetails(){
   const [unblocking,setUnblocking]=useState(false);
   // The chat's ⋮ menu: the same pin, archive, block and delete as a long press on the chat in Messages.
   const [menuOpen,setMenuOpen]=useState(false);
+  // The avatar shown large, from a tap on the chat's name.
+  const [avatarOpen,setAvatarOpen]=useState(false);
   /** A ⋮ action is on its way (one at a time); how many have been confirmed (a details read that set off before one must not undo it); and
    * whether this chat is still the screen in front (to go back only from here). */
   const acting=useRef(false),acted=useRef(0),inFront=useRef(false);
@@ -242,14 +270,15 @@ export default function ConversationDetails(){
   if(error&&!conversation)return <Screen header={{kind:'back',backLabel:'Messages'}}><LoadError title="This chat didn’t load" error={error} onRetry={refresh}/></Screen>;
 
   const known=conversation??summary;
-  const title=chatTitle(known,user?.id);
+  const isSupport=known?.type==='CUSTOMER_SUPPORT';
+  const title=isSupport?'Keystone Support':chatTitle(known,user?.id);
   const group=otherNames(known,user?.id).length>1;
   const mineBg=scheme==='dark'?'#11504F':'#CDF2E6';
   const theirsBg=scheme==='dark'?'#202426':'#FFFFFF';
   const noteBg=scheme==='dark'?'#2B2717':'#FFF3C9';
   const noteInk=scheme==='dark'?'#E9DDA8':'#5C4A0E';
-  const status=typing?'typing…':live==='online'?conversationKind(known?.type):live==='connecting'?'Connecting…':'Offline · reconnecting';
-  const avatarIcon:IconName|null=known?.type==='EVENT_COORDINATION'||known?.type==='SHARED_EVENT'?'users':known?.type==='CUSTOMER_SUPPORT'||known?.type==='CUSTOMER_ADMIN'?'lifebuoy':null;
+  const status=typing?'typing…':live==='online'?(isSupport?'Keystone team':conversationKind(known?.type)):live==='connecting'?'Connecting…':'Offline · reconnecting';
+  const avatar=avatarColors(title);
   // Until the chat's details arrive the box is shown (so nothing jumps), but sending waits for them.
   const canWrite=conversation?conversation.access==='participant':true;
   // A booking chat blocked either way round shows why, and what to do, in place of the message box.
@@ -327,7 +356,8 @@ export default function ConversationDetails(){
         {item.first?<Svg width={8} height={13} style={mine?styles.tailMine:styles.tailTheirs}>
           <Path d={mine?'M0 0H8C6.4 1.6 2.2 6.6 0 12.5Z':'M8 0H0C1.6 1.6 5.8 6.6 8 12.5Z'} fill={mine?mineBg:theirsBg}/>
         </Svg>:null}
-        {item.first&&!mine&&group?<Text style={[styles.sender,{color:SENDER_COLORS[hueIndex(row.senderId)]}]}>{sender}</Text>:null}
+        {item.first&&!mine&&isSupport?<Text style={[styles.sender,{color:t.link}]}>{row.sender?.name||'Keystone'}</Text>
+          :item.first&&!mine&&group?<Text style={[styles.sender,{color:SENDER_COLORS[hueIndex(row.senderId)]}]}>{sender}</Text>:null}
         {/* The time sits in the bubble's bottom-right corner. An invisible spacer at the end of the text keeps room for it, so a short
             message shares its line with the time and a long one pushes the time onto a line of its own, as in WhatsApp. */}
         {hasMedia&&id?<MessageMedia message={row} conversationId={id} token={media.token} renewToken={media.renewToken} onOpen={media.open}
@@ -338,33 +368,38 @@ export default function ConversationDetails(){
   };
 
   // Drawn bottom-up, so the "top" of the list (older messages, the privacy note) is its footer.
-  const top=<View style={{paddingTop:12,gap:8}}>
-    {loading&&!items.length?<View style={styles.center}><View style={[styles.dayChip,{backgroundColor:theirsBg}]}><Text style={[styles.dayText,{color:t.secondary}]}>Loading messages…</Text></View></View>:null}
-    {/* One notice, as in WhatsApp: the privacy note only when Keystone's own opening notice is not already in the chat. */}
-    {conversation?.contactSharing==='RESTRICTED'&&!rows.some(row=>row.kind==='system')?<View style={styles.center}><View style={[styles.note,{backgroundColor:noteBg}]}>
-      <Icon name="lock" size={13} color={noteInk} strokeWidth={2}/>
-      <Text style={[styles.noteText,{color:noteInk,flexShrink:1}]}>Phone numbers and links stay hidden until the booking is confirmed.</Text>
-    </View></View>:null}
-    {nextCursor?<View style={styles.center}>
-      <Pressable onPress={()=>void loadMore()} disabled={loadingMore} accessibilityRole="button" style={[styles.dayChip,{backgroundColor:theirsBg}]}>
-        <Text style={[styles.dayText,{color:moreError?t.danger:t.link}]}>{loadingMore?'Loading earlier messages…':moreError?'Couldn’t load. Tap to try again':'Load earlier messages'}</Text>
-      </Pressable>
+  // As in the customer app: the earlier messages button, then the privacy note, a problem with Try again, and an empty chat's hello.
+  const top=<View style={{paddingTop:12,gap:8,marginBottom:4}}>
+    {nextCursor?<View style={{alignItems:'center',marginTop:4}}>
+      <Button label={loadingMore?'Loading earlier messages…':moreError?'Couldn’t load. Try again':'Load earlier messages'} variant="secondary" size="sm" disabled={loadingMore} onPress={()=>void loadMore()} style={{alignSelf:'center'}}/>
     </View>:null}
+    {/* One notice, as in WhatsApp: the privacy note only when Keystone's own opening notice is not already in the chat. */}
+    {conversation?.contactSharing==='RESTRICTED'&&!rows.some(row=>row.kind==='system')?<View style={{alignItems:'center',marginTop:6}}><View style={[styles.note,{backgroundColor:noteBg}]}>
+      <Icon name="lock" size={13} color={noteInk} strokeWidth={2}/>
+      <Text style={[styles.noteText,{color:noteInk,flexShrink:1}]}>Contact details hidden until booked</Text>
+    </View></View>:null}
+    {error?<View style={{marginHorizontal:12}}><LoadError title="Conversation needs attention" error={error} onRetry={refresh}/></View>:null}
+    {loading&&!items.length?<View accessibilityLabel="Loading messages" accessibilityRole="progressbar" style={styles.center}><View style={[styles.dayChip,{backgroundColor:theirsBg}]}><Text style={[styles.dayText,{color:t.secondary}]}>Loading messages…</Text></View></View>
+      :!loading&&!rows.length&&!error&&conversation?<View style={styles.center}><View style={[styles.note,{backgroundColor:theirsBg}]}><Text style={[styles.noteText,{color:t.secondary}]}>No messages yet. Say hello below.</Text></View></View>:null}
   </View>;
 
   // The wallpaper fills everything under the header, down past the message box to the bottom edge of the screen. The box floats on
   // it; below it, the home-indicator space only while the keyboard is closed (the keyboard covers it when open).
   const bottom=keyboardOpen?8:Math.max(insets.bottom,8);
   return <View style={[styles.safe,{backgroundColor:ground}]}>
-    <View style={[styles.header,{backgroundColor:t.surface,borderBottomColor:t.separator,paddingTop:insets.top+6}]}>
-      <Pressable onPress={()=>router.back()} accessibilityRole="button" accessibilityLabel="Back to Messages" hitSlop={8} style={({pressed})=>[styles.back,pressed&&{opacity:.6}]}>
-        <Icon name="back" size={24} color={t.link} strokeWidth={2.2}/>
+    <View style={[styles.header,{backgroundColor:t.foundation,borderBottomColor:t.separator,paddingTop:insets.top+2}]}>
+      <Pressable onPress={()=>{if(router.canGoBack())router.back();else router.replace('/messages' as never)}} accessibilityRole="button" accessibilityLabel="Back to Messages" hitSlop={6} style={({pressed})=>[styles.back,pressed&&{opacity:.6}]}>
+        <Icon name="back" size={26} color={t.link} strokeWidth={2.2}/>
       </Pressable>
-      <Avatar label={title} icon={avatarIcon} seed={id??title} size={40}/>
-      <View style={{flex:1,minWidth:0}}>
-        <Text numberOfLines={1} style={[type.bodyStrong,{color:t.ink}]}>{title}</Text>
-        <Text numberOfLines={1} accessibilityLiveRegion="polite" style={[styles.status,{color:typing?t.link:live==='offline'?t.warning:t.secondary}]}>{status}</Text>
-      </View>
+      <Pressable accessibilityRole="button" accessibilityLabel="View conversation avatar" onPress={()=>setAvatarOpen(true)} style={styles.who}>
+        <LinearGradient colors={isSupport?t.brandGradient:avatar.colors} start={{x:0.33,y:0}} end={{x:0.67,y:1}} style={styles.avatar}>
+          {isSupport?<Logo size={26} rounded={6}/>:<Text style={styles.avatarText}>{avatar.initial}</Text>}
+        </LinearGradient>
+        <View style={{flex:1,minWidth:0}}>
+          <Text numberOfLines={1} style={[styles.name,{color:t.ink}]}>{title}</Text>
+          <Text numberOfLines={1} accessibilityLiveRegion="polite" style={[styles.status,{color:typing?t.link:live==='offline'?t.warning:t.secondary}]}>{status}</Text>
+        </View>
+      </Pressable>
       {/* WhatsApp's ⋮: the same pin, archive, block and delete as a long press on the chat in Messages. */}
       {hasMenu?<Pressable onPress={()=>setMenuOpen(true)} accessibilityRole="button" accessibilityLabel="Chat options" hitSlop={8}
         style={({pressed})=>[styles.menu,pressed&&{backgroundColor:t.press}]}>
@@ -377,7 +412,6 @@ export default function ConversationDetails(){
     <KeyboardAvoidingView style={styles.safe} behavior={keyboardBehavior('screen')}>
       <ChatWallpaper/>
       <View style={styles.safe}>
-        {error?<View style={[styles.alert,{backgroundColor:t.dangerBg}]}><Text accessibilityRole="alert" style={[type.foot,{color:t.danger}]}>{error}</Text></View>:null}
         <FlatList
           ref={listRef}
           inverted
@@ -398,17 +432,17 @@ export default function ConversationDetails(){
           style={[styles.jump,{backgroundColor:t.surface}]}><Icon name="down" size={22} color={t.secondary} strokeWidth={2.2}/></Pressable>:null}
       </View>
 
-      {canWrite&&blockNote?<View accessibilityLiveRegion="polite" style={[styles.blocked,{backgroundColor:t.surface,borderTopColor:t.separator,paddingBottom:12+(keyboardOpen?0:insets.bottom)}]}>
+      {/* A blocked chat, and one this partner can only read, say so in a card floating where the message box would be (as in the customer app). */}
+      {canWrite&&blockNote?<View style={[styles.composer,{paddingBottom:bottom}]}>
         {sendError?<Text accessibilityRole="alert" style={[styles.hint,{color:t.danger,backgroundColor:t.dangerBg}]}>{sendError}</Text>:null}
-        <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
-          <Icon name="block" size={18} color={t.secondary} strokeWidth={2}/>
-          <Text style={[type.bodyStrong,{flex:1,color:t.ink}]}>{blockNote.title}</Text>
+        <View accessibilityLiveRegion="polite" style={[styles.card,{backgroundColor:theirsBg}]}>
+          <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
+            <Icon name="block" size={18} color={t.secondary} strokeWidth={2}/>
+            <Text style={[styles.cardTitle,{color:t.ink}]}>{blockNote.title}</Text>
+          </View>
+          <Text style={[styles.cardBody,{color:t.secondary}]}>{blockNote.body}</Text>
+          {blockNote.action==='unblock'||conversation?.bookingId?<Button label={unblocking?'Unblocking…':blockNote.actionLabel} variant="secondary" busy={unblocking} onPress={()=>void resolveBlock()}/>:null}
         </View>
-        <Text style={[type.sub,{color:t.secondary}]}>{blockNote.body}</Text>
-        {blockNote.action==='unblock'||conversation?.bookingId?<Pressable accessibilityRole="button" accessibilityState={{busy:unblocking}} disabled={unblocking} onPress={()=>void resolveBlock()}
-          style={({pressed})=>[styles.blockedAction,{backgroundColor:pressed?t.press:t.tint}]}>
-          <Text style={[type.bodyStrong,{color:t.link}]}>{unblocking?'Unblocking…':blockNote.actionLabel}</Text>
-        </Pressable>:null}
       </View>:canWrite?<View style={[styles.composer,{paddingBottom:bottom}]}>
         {sendError?<Text accessibilityRole="alert" style={[styles.hint,{color:t.danger,backgroundColor:t.dangerBg}]}>{sendError}</Text>
           :notice?<Text accessibilityLiveRegion="polite" style={[styles.hint,{color:noteInk,backgroundColor:noteBg}]}>{notice}</Text>:null}
@@ -428,17 +462,30 @@ export default function ConversationDetails(){
             </Pressable>:null}
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={sending||empty}
-            accessibilityState={{disabled:sending||empty}} onPress={()=>void send()}
-            style={({pressed})=>[styles.send,{backgroundColor:t.link,opacity:sending?.6:pressed?.85:1}]}>
-            {/* WhatsApp's paper plane, pointing right. */}
-            <Svg width={22} height={22} viewBox="0 0 24 24" style={{marginLeft:3}}><Path d="M3.4 20.4 21 12 3.4 3.6 3.4 10.1 15.5 12 3.4 13.9z" fill={t.onLink}/></Svg>
+            accessibilityState={{disabled:sending||empty,busy:sending}} onPress={()=>void send()}
+            style={({pressed})=>[styles.send,{opacity:!conversation?.5:pressed?.85:1}]}>
+            <LinearGradient colors={t.buttonFace} start={GRADIENT_120.start} end={GRADIENT_120.end} style={styles.sendFace}>
+              {/* WhatsApp's paper plane, pointing right. */}
+              <Svg width={22} height={22} viewBox="0 0 24 24" style={{marginLeft:3}}><Path d="M3.4 20.4 21 12 3.4 3.6 3.4 10.1 15.5 12 3.4 13.9z" fill={t.onAction}/></Svg>
+            </LinearGradient>
           </Pressable>
         </View>
-      </View>:<View style={[styles.readOnly,{backgroundColor:t.surface,borderTopColor:t.separator,paddingBottom:12+(keyboardOpen?0:insets.bottom)}]}>
-        <Icon name="eye" size={16} color={t.secondary}/>
-        <Text style={[type.foot,{color:t.secondary,flexShrink:1}]}>You can read this chat, but only its members can reply.</Text>
+      </View>:<View style={[styles.composer,{paddingBottom:bottom}]}>
+        <View style={[styles.card,styles.readOnly,{backgroundColor:theirsBg}]}>
+          <Icon name="eye" size={16} color={t.secondary}/>
+          <Text style={[styles.cardBody,{color:t.secondary,flexShrink:1}]}>You can read this chat, but only its members can reply.</Text>
+        </View>
       </View>}
     </KeyboardAvoidingView>
+    {/* Tapping the name shows the avatar large, as in the customer app. */}
+    <Modal visible={avatarOpen} transparent animationType="fade" onRequestClose={()=>setAvatarOpen(false)}>
+      <Pressable accessibilityLabel="Close avatar viewer" onPress={()=>setAvatarOpen(false)} style={styles.viewer}>
+        <LinearGradient colors={isSupport?t.brandGradient:avatar.colors} start={{x:0.33,y:0}} end={{x:0.67,y:1}} style={styles.viewerAvatar}>
+          {isSupport?<Logo size={140} rounded={28}/>:<Text style={styles.viewerInitial}>{avatar.initial}</Text>}
+        </LinearGradient>
+        <Text style={styles.viewerName}>{title}</Text>
+      </Pressable>
+    </Modal>
   </View>;
 }
 
@@ -451,15 +498,19 @@ const SENDER_COLORS=['#0F7A7E','#B5531A','#6B4BC4','#2E7D32','#AD2E6B','#1E6FB0'
 
 const styles=StyleSheet.create({
   safe:{flex:1},
-  header:{flexDirection:'row',alignItems:'center',gap:10,paddingLeft:4,paddingRight:16,paddingBottom:8,borderBottomWidth:StyleSheet.hairlineWidth},
+  header:{flexDirection:'row',alignItems:'center',gap:8,paddingLeft:4,paddingRight:12,paddingBottom:10,borderBottomWidth:StyleSheet.hairlineWidth},
   back:{width:40,height:44,alignItems:'center',justifyContent:'center'},
-  status:{fontSize:13,lineHeight:17,marginTop:1},
+  who:{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:10},
+  avatar:{width:40,height:40,borderRadius:20,alignItems:'center',justifyContent:'center',overflow:'hidden'},
+  avatarText:{color:'#FFFFFF',fontWeight:'700',fontSize:16},
+  name:{fontSize:16,lineHeight:20,fontWeight:'700'},
+  status:{fontSize:14,lineHeight:18,marginTop:1},
   list:{paddingHorizontal:8,paddingTop:8,paddingBottom:4},
   center:{alignItems:'center',marginVertical:8},
   dayChip:{paddingHorizontal:12,paddingVertical:5,borderRadius:8,boxShadow:'0px 1px 1px 0px rgba(0,0,0,0.08)'},
-  dayText:{fontSize:12.5,lineHeight:16,fontWeight:'600'},
+  dayText:{fontSize:12,lineHeight:15,fontWeight:'600'},
   note:{flexDirection:'row',gap:6,alignItems:'flex-start',maxWidth:'90%',paddingHorizontal:12,paddingVertical:7,borderRadius:8},
-  noteText:{fontSize:12.5,lineHeight:17,textAlign:'center'},
+  noteText:{fontSize:12,lineHeight:16,textAlign:'center'},
   line:{flexDirection:'row'},
   // Bubbles keep 8 points from the edge for the tail, which pokes out into it.
   lineMine:{justifyContent:'flex-end',paddingRight:8,paddingLeft:48},
@@ -467,16 +518,15 @@ const styles=StyleSheet.create({
   tailMine:{position:'absolute',top:0,right:-8},
   tailTheirs:{position:'absolute',top:0,left:-8},
   bubble:{maxWidth:'100%',minWidth:76,borderRadius:10,paddingHorizontal:9,paddingTop:5,paddingBottom:6,boxShadow:'0px 1px 0.5px 0px rgba(0,0,0,0.10)'},
-  sender:{fontSize:13,lineHeight:17,fontWeight:'700',marginBottom:2},
+  sender:{fontSize:14,lineHeight:18,fontWeight:'700',marginBottom:2},
   body:{fontSize:16,lineHeight:21},
   removed:{fontStyle:'italic'},
   spacer:{fontSize:16,color:'transparent'},
   meta:{position:'absolute',right:8,bottom:6,flexDirection:'row',alignItems:'center',gap:3},
-  time:{fontSize:11.5,lineHeight:13},
+  time:{fontSize:12,lineHeight:14},
   jump:{position:'absolute',right:12,bottom:10,width:40,height:40,borderRadius:20,alignItems:'center',justifyContent:'center',boxShadow:'0px 2px 6px 0px rgba(0,0,0,0.18)'},
-  alert:{marginHorizontal:12,marginTop:8,padding:10,borderRadius:10},
   composer:{paddingHorizontal:8,paddingTop:6,gap:6},
-  hint:{alignSelf:'center',fontSize:12.5,lineHeight:16,paddingHorizontal:10,paddingVertical:5,borderRadius:8,overflow:'hidden'},
+  hint:{alignSelf:'center',fontSize:12,lineHeight:15,paddingHorizontal:10,paddingVertical:5,borderRadius:8,overflow:'hidden'},
   inputRow:{flexDirection:'row',alignItems:'flex-end',gap:6},
   // The box holds the text, then the paperclip and camera at its right edge (they stay at the bottom as the text grows).
   inputPill:{flex:1,flexDirection:'row',alignItems:'flex-end',borderRadius:24,minHeight:48,paddingLeft:16,paddingRight:4,boxShadow:'0px 1px 1px 0px rgba(0,0,0,0.08)'},
@@ -486,9 +536,16 @@ const styles=StyleSheet.create({
   // Reaches the bubble's edges with the bubble's own padding, so the time inside it sits in the same corner as in any other bubble.
   mediaText:{marginHorizontal:-9,paddingHorizontal:9,marginBottom:-6,paddingBottom:6},
   input:{flex:1,minHeight:48,fontSize:16,lineHeight:21,maxHeight:126,paddingTop:Platform.OS==='ios'?13:10,paddingBottom:Platform.OS==='ios'?13:10,includeFontPadding:false,textAlignVertical:'center'},
-  send:{width:48,height:48,borderRadius:24,alignItems:'center',justifyContent:'center'},
-  readOnly:{flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:16,paddingTop:12,borderTopWidth:StyleSheet.hairlineWidth},
+  send:{width:48,height:48,borderRadius:24,overflow:'hidden'},
+  sendFace:{flex:1,alignItems:'center',justifyContent:'center'},
   menu:{width:40,height:44,alignItems:'center',justifyContent:'center',borderRadius:20},
-  blocked:{gap:8,paddingHorizontal:16,paddingTop:12,borderTopWidth:StyleSheet.hairlineWidth},
-  blockedAction:{alignSelf:'flex-start',minHeight:44,justifyContent:'center',paddingHorizontal:14,borderRadius:22},
+  // The blocked and read-only notes: a card floating on the wallpaper where the message box would be.
+  card:{gap:8,paddingHorizontal:14,paddingVertical:12,marginHorizontal:4,borderRadius:16,boxShadow:'0px 1px 1px 0px rgba(0,0,0,0.08)'},
+  cardTitle:{flex:1,fontSize:16,lineHeight:22,fontWeight:'600'},
+  cardBody:{fontSize:14,lineHeight:19},
+  readOnly:{flexDirection:'row',alignItems:'center'},
+  viewer:{flex:1,backgroundColor:'#171518F5',alignItems:'center',justifyContent:'center',gap:20},
+  viewerAvatar:{width:240,height:240,borderRadius:120,alignItems:'center',justifyContent:'center',overflow:'hidden'},
+  viewerInitial:{color:'#FFFFFF',fontSize:96,fontWeight:'700'},
+  viewerName:{fontSize:22,fontWeight:'700',color:'#FFFFFF'},
 });

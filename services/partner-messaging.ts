@@ -115,6 +115,15 @@ export const partnerMessaging={
     if(data?.conversationId!==id)throw new Error('Keystone did not confirm the change to this chat.');
     return data;
   },
+  /**
+   * The partner's ONE support chat with the Keystone team (pinned at the top of Messages). Keystone opens it the first time and returns the
+   * same chat, with its history, every time after, so tapping Keystone Support twice never makes a second one.
+   */
+  support: async(signal?:AbortSignal)=>{
+    const {data}=await api.post<PartnerConversationDetails>('/support/conversations',{category:'OTHER'},{signal});
+    if(!isUUID(data?.id)||data.type!=='CUSTOMER_SUPPORT')throw new Error('Keystone did not open your support chat. Try again.');
+    return data;
+  },
   /** Assigned vendors can only join an event thread that actually exists and the backend authorizes. */
   joinAssignedEvent:async(id:string)=>{
     if(!isUUID(id))throw new Error('Invalid conversation reference.');

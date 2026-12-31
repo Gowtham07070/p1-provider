@@ -12,6 +12,8 @@ import { businessSnapshot } from '@/services/business-snapshot';
 import { chatCache } from '@/services/chat-cache';
 import { makePending, signInFailure, signUpResponse, ticketFor, verifyNotice, type SignUpResult } from '@/services/auth-flow.mjs';
 import { pendingSignUp } from '@/services/pending-signup';
+import { disconnectNotificationLive } from '@/services/notification-live';
+import { forgetPushRegistration, unregisterFromPush } from '@/services/push';
 
 type User = { id: string; fullName?: string; name?: string; email: string; phone?: string; emailVerifiedAt?: string | null; phoneVerifiedAt?: string | null; phoneVerifiedVia?: 'SMS' | 'STAFF' | null };
 /** A sign-up waits for its e-mailed code: no session is given until the code is entered (XAPP-0010). */
@@ -78,7 +80,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (checkLater) void verify();
   };
   useEffect(() => { load(); }, []);
-  useEffect(() => { onSessionExpired(() => { disconnectEventRealtime(); disconnectConversations(); eventCache.clear(); inviteCache.clear(); businessSnapshot.clear(); chatCache.clear(); clearChatMedia(); clearPickedFiles(); void SecureStore.deleteItemAsync(PROFILE_KEY); setUser(null); }); return () => onSessionExpired(null); }, []);
+  useEffect(() => { onSessionExpired(() => { forgetPushRegistration(); disconnectNotificationLive(); disconnectEventRealtime(); disconnectConversations(); eventCache.clear(); inviteCache.clear(); businessSnapshot.clear(); chatCache.clear(); clearChatMedia(); clearPickedFiles(); void SecureStore.deleteItemAsync(PROFILE_KEY); setUser(null); }); return () => onSessionExpired(null); }, []);
   const establish = async (res: any) => { const access = res.data.accessToken; const refresh = res.data.refreshToken; if (typeof access !== 'string' || typeof refresh !== 'string' || !res.data.user?.id) throw new ApiError('The server returned an invalid session.', 502, 'INVALID_RESPONSE'); disconnectEventRealtime(); disconnectConversations(); eventCache.clear(); inviteCache.clear(); businessSnapshot.clear(); chatCache.clear(); await clearTokens(); await saveTokens(access, refresh); await SecureStore.setItemAsync(PROFILE_KEY,JSON.stringify(res.data.user)); const next = res.data.user as User; return () => { setUser(next); setEventRealtimeSession(next.id, access); }; };
   const signIn = async (email: string, password: string) => {
     let response;
@@ -111,6 +113,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   },
   requestEmailCode: async (email) => { await api.post('/auth/email-otp/request', { email }, { timeout: AUTH_TIMEOUT }); },
   refreshUser: verify,
-  requestPasswordReset: async (email) => { await api.post('/auth/forgot-password', { email }); }, signOut: async () => { try { await api.post('/auth/logout'); } finally { disconnectEventRealtime(); disconnectConversations(); eventCache.clear(); inviteCache.clear(); businessSnapshot.clear(); chatCache.clear(); clearChatMedia(); clearPickedFiles(); await clearTokens(); await SecureStore.deleteItemAsync(PROFILE_KEY); setUser(null); } } }}>{children}</Context.Provider>;
+  requestPasswordReset: async (email) => { await api.post('/auth/forgot-password', { email }); }, signOut: async () => { try { await unregisterFromPush(); await api.post('/auth/logout'); } finally { disconnectNotificationLive(); disconnectEventRealtime(); disconnectConversations(); eventCache.clear(); inviteCache.clear(); businessSnapshot.clear(); chatCache.clear(); clearChatMedia(); clearPickedFiles(); await clearTokens(); await SecureStore.deleteItemAsync(PROFILE_KEY); setUser(null); } } }}>{children}</Context.Provider>;
 }
 export const useAuth = () => { const value = useContext(Context); if (!value) throw new Error('AuthProvider is required'); return value; };

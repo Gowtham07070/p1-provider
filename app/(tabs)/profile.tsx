@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, AppState, StyleSheet, Text, View } from 'react-native';
 import { ChangeRequests } from '@/components/ChangeRequests';
 import { NotificationBell } from '@/components/NotificationBell';
 import { PhoneStatus } from '@/components/PhoneStatus';
@@ -8,6 +8,7 @@ import { type AppearancePreference, useTheme } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
 import { businessStatus } from '@/services/business-status.mjs';
 import { businessSnapshot, type BusinessSnapshot } from '@/services/business-snapshot';
+import { askPushPermission, openPushSettings, pushPermission, pushSupported, registerForPush, type PushState } from '@/services/push';
 import { Button, Cell, Group, Screen, SectionHeading, Segmented, Skeleton, StatPill, StatRow, shadow, type, useTokens, type IconName } from '@/ui';
 
 const go = (href: string) => () => router.push(href as never);
@@ -39,6 +40,19 @@ export default function Profile() {
   // Where the business stands (listing status and setup progress, the same figures Today shows). It opens with the last known
   // figures, usually already loaded by Today, and refreshes each time the tab opens.
   const [snapshot, setSnapshot] = useState<BusinessSnapshot | undefined>(() => businessSnapshot.cached(user?.id));
+  // Push (when the app is closed), as on the customer app's Profile: the phone's permission, read again whenever this tab shows or the
+  // app returns from the phone's settings.
+  const [push, setPush] = useState<PushState | null>(null);
+  const readPush = useCallback(() => { if (pushSupported) void pushPermission().then(setPush).catch(() => setPush(null)); }, []);
+  useFocusEffect(readPush);
+  useEffect(() => { const sub = AppState.addEventListener('change', state => { if (state === 'active') readPush(); }); return () => sub.remove(); }, [readPush]);
+  const turnOnPush = async () => {
+    if (!push) return;
+    if (push.status === 'granted' || !push.canAskAgain) { void openPushSettings(); return; }
+    const next = await askPushPermission().catch(() => null);
+    if (next) setPush(next);
+    if (next?.status === 'granted') void registerForPush().catch(() => undefined);
+  };
   useFocusEffect(useCallback(() => {
     const owner = user?.id;
     if (!owner) return undefined;
@@ -92,6 +106,10 @@ export default function Profile() {
       <SectionHeading title="Your work" />
       <Group>
         {WORK.map(([icon, title, sub, href]) => <Cell key={title} icon={icon} title={title} sub={sub} chevron onPress={go(href)} />)}
+        {push ? <Cell icon="bell" title="When Keystone Partner is closed"
+          sub={push.status === 'granted' ? 'New leads and bookings buzz your phone. Change in phone settings.' : push.canAskAgain ? 'Tap to get new leads and bookings as notifications' : 'Turn on in phone settings'}
+          trailing={<Text style={[type.sub, { color: push.status === 'granted' ? t.success : t.secondary, fontWeight: '600' }]}>{push.status === 'granted' ? 'On' : 'Off'}</Text>}
+          onPress={() => void turnOnPush()} /> : null}
       </Group>
 
       <SectionHeading title="Appearance" />

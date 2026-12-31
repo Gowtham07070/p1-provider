@@ -1,15 +1,15 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { ChatActionsSheet } from '@/components/ChatActionsSheet';
+import { ConvoRow } from '@/components/ConvoRow';
 import { useAuth } from '@/providers/AuthProvider';
 import { friendlyError } from '@/services/api';
 import { applyChatAction, chatActionError } from '@/services/chat-actions.mjs';
 import { chatCache } from '@/services/chat-cache';
-import { chatTitle, hasConversation, previewText } from '@/services/chat-view.mjs';
+import { chatTitle, hasConversation } from '@/services/chat-view.mjs';
 import { partnerMessaging, type ChatAction, type PartnerConversation } from '@/services/partner-messaging';
-import { conversationTime } from '@/services/tab-view.mjs';
-import { Avatar, Banner, Button, Group, LoadError, Screen, Skeleton, StateView, type, useTokens } from '@/ui';
+import { Banner, Button, Group, LoadError, Screen, Skeleton, StateView, useTokens } from '@/ui';
 
 /**
  * Archived chats, as in WhatsApp: reached from the Archived row at the top of Messages. A chat goes back to Messages by itself when a new
@@ -64,45 +64,26 @@ export default function ArchivedChats(){
       if(key==='unblock'&&result.blocked)setRows(current=>current.map(row=>row.id===item.id?{...row,blocked:result.blocked}:row));
     }catch(cause){setActionError(chatActionError(cause));load()}
   };
-  const shown=rows.filter(hasConversation).map(row=>({...row,archived:true}));
+  const shown=rows.filter(row=>row.type!=='CUSTOMER_SUPPORT'&&hasConversation(row)).map(row=>({...row,archived:true}));
+  const navigating=useRef(false);
+  useFocusEffect(useCallback(()=>{navigating.current=false},[]));
+  const open=(id:string)=>{if(navigating.current)return;navigating.current=true;router.push(`/conversations/${encodeURIComponent(id)}` as never)};
   return <Screen header={{kind:'back',backLabel:'Messages',title:'Archived'}}>
-    <Text style={[type.sub,{color:t.secondary,marginHorizontal:4}]}>These chats stay archived until a new message arrives in them. Long press a chat to unarchive it.</Text>
-    {actionError?<View style={{marginTop:12}}><Banner tone="bad" icon="alert">{actionError}</Banner></View>:null}
-    {busy&&!rows.length?<View style={{gap:12,marginTop:12}}><Skeleton height={72} radius={14}/><Skeleton height={72} radius={14}/></View>
+    <Text style={[styles.note,{color:t.secondary}]}>New messages bring them back · long press to unarchive</Text>
+    {actionError?<View style={{marginTop:12}}><Banner tone="bad" icon={null} action={<Button label="OK" variant="ghost" size="sm" onPress={()=>setActionError('')}/>}>{actionError}</Banner></View>:null}
+    {busy&&!rows.length?<View accessibilityLabel="Loading conversations" accessibilityRole="progressbar" style={{marginTop:12}}><Group inset={72}>{[0,1].map(i=><View key={i} style={styles.row}><Skeleton width={46} height={46} radius={23}/><View style={{flex:1,gap:8}}><Skeleton width="55%" height={14}/><Skeleton width="82%" height={12}/></View></View>)}</Group></View>
       :error&&!rows.length?<LoadError title="Archived chats didn’t load" error={error} onRetry={load}/>
-      :!shown.length?<StateView icon="archive" title="No archived chats" body="Long press a chat in Messages and choose Archive chat to keep it here."/>
-      :<View style={{marginTop:12}}><Group inset={78}>
-        {shown.map(item=>{
-          const title=chatTitle(item,me),preview=previewText(item,me),unread=Math.max(item.unreadCount||0,0);
-          const when=item.updatedAt?conversationTime(item.updatedAt):'';
-          return <Pressable key={item.id} onPress={()=>router.push(`/conversations/${encodeURIComponent(item.id)}` as never)} onLongPress={()=>setMenuFor(item)} delayLongPress={350}
-            accessibilityRole="button" accessibilityLabel={`${title}, archived, ${unread?`${unread} unread, `:''}${preview}, ${when}`} accessibilityHint="Long press for unarchive, block and delete"
-            accessibilityActions={[{name:'longpress',label:'Chat options'}]} onAccessibilityAction={event=>{if(event.nativeEvent.actionName==='longpress')setMenuFor(item)}}>
-            {({pressed})=><View style={[styles.row,pressed&&{backgroundColor:t.press}]}>
-              <Avatar label={title} seed={item.id} size={52}/>
-              <View style={styles.body}>
-                <View style={styles.top}>
-                  <Text numberOfLines={1} style={[type.bodyStrong,styles.title,{color:t.ink}]}>{title}</Text>
-                  <Text style={[styles.when,{color:t.tertiary}]}>{when}</Text>
-                </View>
-                <Text numberOfLines={1} style={[type.sub,{color:t.secondary}]}>{preview}</Text>
-              </View>
-            </View>}
-          </Pressable>;
-        })}
-      </Group></View>}
-    {(hasMore||moreError)&&(rows.length||!busy&&!error)?<View style={{gap:10,marginTop:14}}>
-      {moreError?<Banner tone="bad" icon="alert">{moreError}</Banner>:null}
-      <Button label={moreBusy?'Loading…':'Show older chats'} variant="secondary" busy={moreBusy} disabled={busy} onPress={()=>void loadMore()}/>
+      :!shown.length?<StateView icon="archive" title="No archived chats" body="Long press a chat to archive it"/>
+      :<Group inset={72} style={{marginTop:12}}>{shown.map(item=><ConvoRow key={item.id} name={chatTitle(item,me)} item={item} me={me} onPress={()=>open(item.id)} onLongPress={()=>setMenuFor(item)}/>)}</Group>}
+    {(hasMore||moreError)&&(rows.length||!busy&&!error)?<View style={{gap:10,marginTop:12}}>
+      {moreError?<Banner tone="bad" icon={null}>{moreError}</Banner>:null}
+      <Button label={moreBusy?'Loading…':'Load earlier conversations'} variant="secondary" busy={moreBusy} disabled={busy} onPress={()=>void loadMore()}/>
     </View>:null}
     {menuFor?<ChatActionsSheet item={menuFor} name={chatTitle(menuFor,me)} onClosed={()=>setMenuFor(null)} onAction={key=>void act(menuFor,key)}/>:null}
   </Screen>;
 }
 
 const styles=StyleSheet.create({
-  row:{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:12,paddingHorizontal:14},
-  body:{flex:1,minWidth:0,gap:3,justifyContent:'center'},
-  top:{flexDirection:'row',alignItems:'center',gap:8},
-  title:{flex:1,minWidth:0},
-  when:{fontSize:12.5},
+  note:{fontSize:14,lineHeight:19,marginTop:4,marginHorizontal:4},
+  row:{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:11,paddingHorizontal:14},
 });

@@ -17,6 +17,19 @@ test('a notification opens the partner screen it is about, and nothing when the 
   assert.equal(view.routeForTarget(null), null);
 });
 
+test('a new-enquiry notification opens the partner’s lead invitation for that request (newest wave), or the enquiry without one', () => {
+  const invites = [
+    { id: 'inv-old', requestId: id, wave: 1, createdAt: '2026-12-01T10:00:00Z' },
+    { id: 'inv-new', requestId: id, wave: 2, createdAt: '2026-12-02T10:00:00Z' },
+    { id: 'inv-other', requestId: 'another-request', wave: 3 },
+  ];
+  assert.equal(view.leadForRequest(invites, id), 'inv-new');
+  assert.equal(view.leadForRequest(invites, 'missing'), null);
+  assert.equal(view.leadForRequest([{ id: '../admin', requestId: id }], id), null);
+  assert.equal(view.leadForRequest(null, id), null);
+  assert.equal(view.leadForRequest(invites, ''), null);
+});
+
 test('ids that are missing or could change the path are refused', () => {
   assert.equal(view.routeForTarget({ screen: 'BOOKING', params: {} }), null);
   assert.equal(view.routeForTarget({ screen: 'BOOKING', params: { bookingId: '../admin' } }), null);
@@ -42,9 +55,15 @@ test('the Today header has the bell and opens the profile, and the notifications
   assert.match(dashboard, /right: <NotificationBell \/>/);
   assert.match(dashboard, /onPress: \(\) => router\.push\('\/\(tabs\)\/profile'\)/);
   assert.match(layout, /const PRIVATE_ROUTES=\[.*'notifications'\];/);
-  assert.match(screen, /notifications\.markRead\(item\.id\)/);
-  assert.match(screen, /const href = routeForTarget\(item\.target\);\n    if \(href\) router\.push/);
-  assert.match(bell, /setInterval\(refresh, REFRESH_MS\)/);
+  // A row opens through the shared opener (a new enquiry opens its invitation) and turns unread again if Keystone does not keep the read.
+  assert.match(screen, /void openNotification\(\{ id: item\.id, target: item\.target, alreadyRead: item\.read, onReadFailed: \(\) => markRow\(item\.id, false\) \}\);/);
+  // The count is Keystone's, shared and live, not the rows loaded so far; older pages survive a return to the list.
+  assert.match(screen, /useEffect\(\(\) => unreadNotifications\.subscribe\(setUnread\), \[\]\);/);
+  assert.doesNotMatch(screen, /const unread = items\?\.filter/);
+  assert.match(screen, /const joins = !!page\.nextCursor && older\.length > 0 && older\.length < current\.length;/);
+  assert.match(screen, /setItems\(joins \? \[\.\.\.page\.items, \.\.\.older\] : page\.items\);/);
+  assert.match(screen, /backLabel: 'Back', title: 'Notifications'/);
+  assert.match(bell, /useEffect\(\(\) => unreadNotifications\.subscribe\(setUnread\), \[\]\);/);
   assert.match(api, /'\/notifications\/unread-count'/);
   assert.match(api, /`\/notifications\/\$\{encodeURIComponent\(id\)\}\/read`/);
 });

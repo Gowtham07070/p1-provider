@@ -39,7 +39,15 @@
         }
       ],
       "expo-video",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#147A7E",
+          "defaultChannel": "updates"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

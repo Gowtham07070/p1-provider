@@ -42,15 +42,19 @@ test('provider lead invitation methods match the actual NestJS routes',async()=>
 });
 
 test('provider screens expose a protected lead flow, confirm state changes and block rapid resubmission',async()=>{
-  const [layout,list,detail,enquiries]=await Promise.all([
+  const [layout,list,detail,enquiries,dashboard]=await Promise.all([
     readFile(new URL('../app/_layout.tsx',import.meta.url),'utf8'),
     readFile(new URL('../app/leads/index.tsx',import.meta.url),'utf8'),
     readFile(new URL('../app/leads/[id].tsx',import.meta.url),'utf8'),
     readFile(new URL('../app/(tabs)/enquiries.tsx',import.meta.url),'utf8'),
+    readFile(new URL('../app/(tabs)/dashboard.tsx',import.meta.url),'utf8'),
   ]);
   assert.match(layout,/<Stack\.Protected guard=\{!!user\}>[\s\S]*PRIVATE_ROUTES\.map/);
   assert.match(layout,/'leads\/index','leads\/\[id\]'/);
-  assert.match(enquiries,/title="Lead invitations"[^\n]*router\.push\('\/leads'/);
+  // The invitation list is still reached from Today; on the Leads tab every Invites card opens the real reply screen, and Quote opens the form.
+  assert.match(dashboard,/title="Lead invitations"[^\n]*router\.push\('\/leads'/);
+  assert.match(enquiries,/router\.push\(`\/leads\/\$\{encodeURIComponent\(/);
+  assert.match(enquiries,/pathname: '\/quotations\/create', params: \{ inquiryId:/);
   assert.match(list,/leads\.list\(/);
   assert.match(detail,/leads\.get\(/);
   assert.match(detail,/Alert\.alert\(/);
@@ -127,6 +131,9 @@ test('remembered invitations belong to one account and are forgotten on sign-out
 test('the invitation screens slide in drawn: they start from the remembered copy and keep the header steady', async () => {
   const [tab, list, detail, controls] = await Promise.all(['../app/(tabs)/enquiries.tsx', '../app/leads/index.tsx', '../app/leads/[id].tsx', '../ui/Controls.tsx'].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
   assert.match(tab, /inviteCache\.setList\(owner, rows\)/);
+  // A failed reload keeps what is shown.
+  assert.match(tab, /setInvites\(current => current \?\? null\)/);
+  assert.match(tab, /setBooked\(current => current \?\? null\)/);
   assert.match(list, /useState<LeadInvitation\[\] \| undefined>\(\(\) => inviteCache\.list\(user\?\.id\)\)/);
   assert.match(detail, /useState<LeadInvitation \| undefined>\(\(\) => inviteCache\.get\(user\?\.id, id\)\)/);
   // The header shows the time left while open, so marking it viewed on arrival changes nothing on screen.

@@ -12,6 +12,8 @@ export declare const GENERIC_VERIFY: string;
 export declare const RESEND_FAILED: string;
 export declare const ACCOUNT_EXISTS: string;
 export declare const WRONG_CODE: string;
+export declare const WRONG_PASSWORD: string;
+export declare const CHECK_FIELD: string;
 export declare const PASSWORD_NOT_KEPT: string;
 export declare const RESEND_SECONDS: number;
 export declare const PENDING_MAX_AGE_MS: number;
@@ -23,9 +25,15 @@ export declare function signUpResponse(data: unknown): SignUpResult | null;
 export declare function signUpHeadline(result: Pick<SignUpResult, 'email' | 'emailSent'> | null | undefined): Headline;
 export declare function signUpFailure(error: AuthErrorLike): { message: string; actions: ('signin' | 'forgot')[] };
 
+export type SignUpField = 'fullName' | 'businessName' | 'email' | 'phone' | 'password' | 'confirm';
+export declare function mobileDigits(raw: unknown): string;
+export declare function signUpFieldErrors(form: Partial<Record<SignUpField, string>>): Partial<Record<SignUpField, string>>;
+export declare function signUpServerFieldErrors(error: AuthErrorLike): Partial<Record<SignUpField, string>>;
+export declare function signInFieldErrors(form: { email?: string; password?: string }): { email?: string; password?: string };
+
 export declare function signInFailure(error: AuthErrorLike, typedEmail?: string):
   | { kind: 'verify'; message: string; pending: { email: string; signUpTicket: string | null; codeSent: boolean; expiresInMinutes: null } }
-  | { kind: 'error'; message: string };
+  | { kind: 'error'; message: string; passwordRejected?: true };
 
 export declare function makePending(input: { email: string; signUpTicket?: string | null; codeSent?: boolean; expiresInMinutes?: number | null }, now?: number): PendingSignUp;
 export declare function parsePending(raw: unknown): PendingSignUp | null;

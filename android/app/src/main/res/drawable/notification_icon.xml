@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Keystone symbol in one colour for the status bar (Android uses only its shape): drawn from assets/keystone-symbol-on-dark.svg (the same symbol as the customer app). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="512" android:viewportHeight="512">
+  <path android:fillColor="#FFFFFFFF" android:pathData="M205,72 Q256,54 307,72 L288,158 Q256,145 224,158 Z"/>
+  <path android:fillColor="#FFFFFFFF" android:pathData="M114,175 A27,27 0 1,0 168,175 A27,27 0 1,0 114,175 Z"/>
+  <path android:fillColor="#FFFFFFFF" android:pathData="M344,175 A27,27 0 1,0 398,175 A27,27 0 1,0 344,175 Z"/>
+  <path android:fillColor="#FFFFFFFF" android:pathData="M119,220 C154,209 197,181 223,166 C208,195 209,214 228,232 C191,246 166,268 146,303 C129,333 114,374 103,423 C92,375 93,321 99,277 C103,249 108,231 119,220 Z"/>
+  <path android:fillColor="#FFFFFFFF" android:pathData="M393,220 C358,209 315,181 289,166 C304,195 303,214 284,232 C321,246 346,268 366,303 C383,333 398,374 409,423 C420,375 419,321 413,277 C409,249 404,231 393,220 Z"/>
+  <path android:fillColor="#FFFFFFFF" android:pathData="M123,409 C129,333 154,290 204,256 C164,315 149,374 142,403 Z"/>
+  <path android:fillColor="#FFFFFFFF" android:pathData="M389,409 C383,333 358,290 308,256 C348,315 363,374 370,403 Z"/>
+  <path android:fillColor="#FFFFFFFF" android:pathData="M256,243 C263,265 273,276 296,284 C273,291 263,302 256,324 C249,302 239,291 216,284 C239,276 249,265 256,243 Z"/>
+</vector>

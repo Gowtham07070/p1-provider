@@ -12,6 +12,8 @@ test('a booking chat offers pin, archive, block and delete; event and support ch
   assert.deepEqual(chatActions({ ...booking, pinned: true, blocked: 'BY_ME' }, 'Priya').map(a => a.key), ['unpin', 'archive', 'unblock', 'delete']);
   assert.deepEqual(chatActions({ ...booking, archived: true }).map(a => a.key), ['unarchive', 'block', 'delete']);
   assert.deepEqual(chatActions({ id: 'e', type: 'EVENT_COORDINATION' }).map(a => a.key), ['pin', 'archive', 'delete']);
+  // Keystone Support is pinned at the top of Messages by itself, with no actions (as in the customer app).
+  assert.deepEqual(chatActions({ id: 's', type: 'CUSTOMER_SUPPORT' }), []);
   assert.deepEqual(chatActions(null), []);
 });
 
@@ -59,12 +61,13 @@ test('the screens keep actions on screen, reach every archived chat, and forget 
   // The Archived row: counted on every refresh, "30+" only with a further page, and always reachable when no chat is left.
   assert.match(inbox, /countArchived\(owner\);\s*void partnerMessaging\.list\(\)/);
   assert.match(inbox, /setArchivedCount\(found\.filter\(hasConversation\)\.length\);setArchivedMore\(found\.length===30&&!!found\.at\(-1\)\?\.cursor\)/);
-  assert.match(inbox, /useEffect\(\(\)=>\{if\(!visible\.length\)\{setFilter\('ALL'\);setSearch\(''\)\}\},\[visible\.length\]\)/);
-  assert.match(inbox, /\(archivedCount\|\|archivedMore\)&&\(!visible\.length\|\|filter==='ALL'&&!search\.trim\(\)\)/);
+  // As in the customer app: the Archived row shows whenever a chat is archived (also with no other chat left), except while searching.
+  assert.match(inbox, /const archivedRow=\(archivedCount\|\|archivedMore\)&&!searching\?/);
+  assert.match(inbox, /const archivedLabel=archivedMore\?`\$\{archivedCount\}\+`:String\(archivedCount\)/);
   // Archived: an action ends any loading state, older chats load on request, and a deleted chat is forgotten.
   assert.match(archived, /\+\+request\.current;setBusy\(false\);/);
   assert.match(archived, /partnerMessaging\.archived\(next\)/);
-  assert.match(archived, /'Show older chats'/);
+  assert.match(archived, /'Load earlier conversations'/);
   assert.match(archived, /if\(key==='delete'&&owner\)chatCache\.forget\(owner,item\.id\);/);
   // The cache drops a deleted chat and any read-ahead of it; the chat screen trusts a last page over the cache.
   assert.match(cache, /forget\(userId: string, id: string\) \{\s*session\(userId\);\s*threads\.delete\(id\);\s*inFlight\.delete\(id\);/);
@@ -93,9 +96,9 @@ test('the screens use the actions: long press and the Archived row in Messages, 
   const [inbox, archived, chat, layout, service] = await Promise.all(['app/(tabs)/messages.tsx', 'app/conversations/archived.tsx', 'app/conversations/[id].tsx', 'app/_layout.tsx', 'services/partner-messaging.ts'].map(read));
   assert.match(inbox, /onLongPress=\{\(\)=>setMenuFor\(item\)\}/);
   assert.match(inbox, /<ChatActionsSheet item=\{menuFor\}/);
-  assert.match(inbox, /router\.push\('\/conversations\/archived' as never\)/);
+  assert.match(inbox, /onPress=\{\(\)=>open\('\/conversations\/archived'\)\}/);
   assert.match(inbox, /orderChats\(withLocalChanges\(fetched,localChanges\.current,startedAt\)\)/);
-  assert.match(inbox, /<>\{archivedRow\}<StateView icon="chat"/);
+  assert.match(inbox, /\{\(\)=><>\s*\{archivedRow\}/);
   assert.match(archived, /partnerMessaging\.archived\(\)/);
   assert.match(layout, /'conversations\/archived','conversations\/\[id\]'/);
   // A send refused for a block shows the bar, not an error; the hook sits above the screen's early return.

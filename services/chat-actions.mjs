@@ -4,9 +4,13 @@
 /** Chats a partner can pin to the top of Messages (the server's limit). */
 export const MAX_PINNED = 3;
 
-/** What can be done to a chat, in the order the sheet lists them. Only a chat with a customer (a booking chat, or one outside any booking) can be blocked; an archived chat is unarchived before it can be pinned. */
+/**
+ * What can be done to a chat, in the order the sheet lists them. Keystone Support has its own place at the top of Messages and none of these
+ * (as in the customer app). Only a chat with a customer (a booking chat, or one outside any booking) can be blocked; an archived chat is
+ * unarchived before it can be pinned.
+ */
 export function chatActions(item, name = '') {
-  if (!item?.id) return [];
+  if (!item?.id || item.type === 'CUSTOMER_SUPPORT') return [];
   const who = String(name || '').trim() || 'this customer';
   const actions = [];
   if (!item.archived) actions.push(item.pinned ? { key: 'unpin', label: 'Unpin chat', icon: 'tack' } : { key: 'pin', label: 'Pin chat', icon: 'tack' });

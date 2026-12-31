@@ -10,6 +10,7 @@ import { ThemeProvider, useTheme } from '@/constants/theme';
 import { AuthMotionProvider, isInstantEntry } from '@/ui/AuthMotion';
 import { KeyboardInsetRoot } from '@/ui/keyboard';
 import { OfflineBar } from '@/ui/OfflineBar';
+import { PushBridge } from '@/components/PushBridge';
 /** Every signed-in route outside the groups, by its file path, so the guard really covers it. */
 const PRIVATE_ROUTES=['assignments/index','assignments/[assignmentId]','bookings/[bookingId]','conversations/archived','conversations/[id]','enquiries/[inquiryId]','events/[eventId]','events/[eventId]/coordination','events/[eventId]/tasks/[taskId]','leads/index','leads/[id]','quotations/index','quotations/[quotationId]','quotations/create','capacity','schedule','tasks','notifications'];
 // Hold the native splash (same background as the app) until the session is read and the first screen can draw, so the launch goes
@@ -35,5 +36,5 @@ function Navigation(){const {scheme,colors}=useTheme();const {ready,user}=useAut
       {PRIVATE_ROUTES.map(name=><Stack.Screen key={name} name={name}/>)}
     </Stack.Protected>
     <Stack.Screen name="index"/>
-  </Stack></OfflineBar></KeyboardInsetRoot>}
+  </Stack></OfflineBar><PushBridge/></KeyboardInsetRoot>}
 export default function Layout() { return <SafeAreaProvider><ThemeProvider><AuthProvider><AuthMotionProvider><Navigation/></AuthMotionProvider></AuthProvider></ThemeProvider></SafeAreaProvider>; }

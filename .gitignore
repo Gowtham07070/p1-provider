@@ -30,3 +30,7 @@ expo-env.d.ts
 # @end expo-cli
 # Maestro UI test results (reports, screenshots, logs)
 e2e-results/
+
+# Firebase config for push (holds the project API key): kept on this machine, not in git, as in the customer app.
+/google-services.json
+android/app/google-services.json

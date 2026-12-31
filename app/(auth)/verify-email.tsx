@@ -22,7 +22,7 @@ type Message = { text: string; tone: 'bad' | 'info' } | null;
 export default function VerifyEmail() {
   const { verifyEmail, requestEmailCode } = useAuth();
   const { runAuth, isBusy } = useAuthMotion();
-  const { fade, goBack, scrollRef, scrollToTop } = useAuthForm();
+  const { logo, fade, ready, goBack, scrollRef, scrollToTop } = useAuthForm();
   const params = useLocalSearchParams<{ email?: string | string[] }>();
   const email = (Array.isArray(params.email) ? params.email[0] : params.email ?? '').trim().toLowerCase();
   const [record, setRecord] = useState<PendingSignUp | null>(() => pendingFor(pendingSignUp.peek(), email));
@@ -61,7 +61,7 @@ export default function VerifyEmail() {
   };
 
   const submit = () => {
-    if (isBusy()) return;
+    if (isBusy() || !ready()) return;
     // A new code being sent voids the one typed here, so Verify waits for the resend to finish.
     const blocked = verifyBlock({ email, code, sending: sendingRef.current, length: CODE_LENGTH });
     if (blocked) { if (!blocked.silent) fail(blocked.message); return; }
@@ -87,7 +87,7 @@ export default function VerifyEmail() {
   };
 
   const resend = async () => {
-    if (sendingRef.current || cooldown > 0 || isBusy()) return;
+    if (sendingRef.current || cooldown > 0 || isBusy() || !ready()) return;
     if (!validEmail(email)) return fail('Go back and enter your email again.');
     sendingRef.current = true; setSending(true); setMessage(null);
     try {
@@ -113,14 +113,14 @@ export default function VerifyEmail() {
       header={{ kind: 'back', backLabel: 'Back', onBack: goBack, title: 'Verify your email', sub: codeStepSubtitle(email, record) }}
       footer={<Button testID="verify-submit" label="Verify email" onPress={submit} disabled={sending} />}
     >
-      <FormLogo />
+      <FormLogo logo={logo} />
       <Animated.View style={{ opacity: fade }}>
         <FormMessage message={message?.text} tone={message?.tone} />
         <OtpBoxes testID="verify-code" value={code} onChange={value => { setCode(value); if (message?.tone === 'bad') setMessage(null); }} autoFocus />
+        {/* Inside the entrance fade, as on the sign-in screen. */}
+        <Button label={cooldown > 0 ? `Send a new code in ${cooldown}s` : 'Send a new code'} variant="ghost" block={false} busy={sending}
+          disabled={cooldown > 0 || sending} onPress={() => void resend()} style={{ marginTop: 8, alignSelf: 'flex-start' }} />
       </Animated.View>
-      {/* The design leaves this link out of the entrance fade, as on the sign-in screen. */}
-      <Button label={cooldown > 0 ? `Send a new code in ${cooldown}s` : 'Send a new code'} variant="ghost" block={false} busy={sending}
-        disabled={cooldown > 0 || sending} onPress={() => void resend()} style={{ marginTop: 8, alignSelf: 'flex-start' }} />
     </Screen>
   );
 }

@@ -23,6 +23,19 @@ export function routeForTarget(target) {
   }
 }
 
+/**
+ * The lead invitation a new-enquiry notification is about. Keystone targets it as INQUIRY {requestId} (the customer's request), but the
+ * partner answers on the invitation (Interested, Decline, Ask a question), so the app opens that when it has one for the request: the
+ * newest by wave, then by time. Null when this partner has no invitation for it (the enquiry screen opens instead).
+ */
+export function leadForRequest(invitations, requestId) {
+  if (!Array.isArray(invitations) || typeof requestId !== 'string' || !requestId) return null;
+  const mine = invitations.filter(inv => inv && inv.requestId === requestId && typeof inv.id === 'string' && ID.test(inv.id));
+  if (!mine.length) return null;
+  mine.sort((a, b) => (Number(b.wave) || 0) - (Number(a.wave) || 0) || String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
+  return mine[0].id;
+}
+
 const ICONS = {
   ENQUIRY: 'sparkle', QUOTATION: 'receipt', BOOKING: 'calendar', PAYMENT: 'rupee', REFUND: 'rupee', EARNINGS: 'wallet', SETTLEMENT: 'wallet',
   EVENT: 'calendar', MESSAGE: 'chat', CHAT: 'chat', RESCUE: 'lifebuoy', REPLACEMENT: 'swap', ACCOUNT: 'shield', REVIEW: 'star',

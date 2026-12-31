@@ -207,3 +207,14 @@ dependencies {
         implementation jscFlavor
     }
 }
+
+// Push notifications (Firebase Cloud Messaging), as in the customer app. Firebase's file for this app (Firebase console > Project settings >
+// Android app com.keystone.events.provider > google-services.json) goes at the project root, next to app.json. It is copied here, where the
+// Google services plugin reads it. Without it the app still builds and runs; it just cannot receive push notifications.
+def firebaseConfig = rootProject.file("../google-services.json")
+if (firebaseConfig.exists()) {
+    copy { from firebaseConfig; into projectDir }
+    apply plugin: "com.google.gms.google-services"
+} else {
+    logger.lifecycle("Push notifications off in this build: no google-services.json next to app.json.")
+}

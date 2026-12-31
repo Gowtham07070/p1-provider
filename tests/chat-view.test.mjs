@@ -62,8 +62,11 @@ test('the chat screen: event wallpaper, a list that opens at the newest message,
     assert.equal(png.readUInt32BE(16), { '': 360, '@2x': 720, '@3x': 1080 }[scale], `${theme}${scale} is the wrong size`);
     assert.ok(png.length < 200 * 1024, `${theme}${scale} is too heavy`);
   }
-  assert.match(inbox, /placeholder="Search chats"/);
-  assert.match(inbox, /<Avatar label=\{title\}/);
+  // Messages is laid out as in the customer app: a plain search box, Keystone Support pinned on top, then the same chat rows.
+  assert.match(inbox, /accessibilityLabel="Search messages" returnKeyType="search" placeholder="Search"/);
+  assert.match(inbox, /<ConvoRow support name="Keystone Support" item=\{support\}/);
+  assert.match(inbox, /<ConvoRow key=\{item\.id\} name=\{chatTitle\(item,me\)\}/);
+  assert.doesNotMatch(inbox, /<Chip |RefreshControl/, 'no filter chips or pull to refresh: the customer app has none');
 });
 
 test('the keyboard never shows a white band in a chat, and the time sits in the bubble corner', async () => {
@@ -117,9 +120,10 @@ test('a customer is listed in Messages only once someone has written, not when t
   assert.equal(hasConversation({ type: 'BOOKING_DIRECT', lastMessage: { body: null, senderId: her } }), true);
   assert.equal(hasConversation({ type: 'EVENT_COORDINATION', lastMessage: null, unreadCount: 1 }), true);
   const inbox = await read('app/(tabs)/messages.tsx');
-  assert.match(inbox, /const visible=useMemo\(\(\)=>rows\.filter\(hasConversation\),\[rows\]\)/);
-  assert.match(inbox, /return visible\.filter\(r=>\(filter==='ALL'/);
-  assert.match(inbox, /:!visible\.length\?<>\{archivedRow\}<StateView icon="chat"/);
+  // Keystone Support has its own pinned row, so it is never listed again below.
+  assert.match(inbox, /const visible=useMemo\(\(\)=>rows\.filter\(row=>row\.type!=='CUSTOMER_SUPPORT'&&hasConversation\(row\)\),\[rows\]\)/);
+  assert.match(inbox, /const shown=useMemo\(\(\)=>searching\?visible\.filter\(matches\):visible/);
+  assert.match(inbox, /Customer chats show once someone writes/);
   // Empty chats are still watched, so the row appears the moment the first message arrives.
   assert.match(inbox, /const watchIds=rows\.slice\(0,30\)/);
 });
@@ -142,7 +146,24 @@ test('messaging any time: a customer chat outside a booking is named by the cust
   const booking = await read('app/bookings/[bookingId].tsx');
   assert.doesNotMatch(booking, /canMessage/, 'a booking always offers the chat, whatever its state');
   assert.match(booking, /<View style=\{\{ marginTop: 20 \}\}><Button label="Message the customer"/);
-  const messages = await read('app/(tabs)/messages.tsx');
-  assert.match(messages, /if\(kind==='DIRECT'\)return 'CUSTOMER';/);
-  assert.match(messages, /\['CUSTOMER','Customers'\]/);
+});
+
+test('Keystone Support is pinned at the top of Messages, opened by Keystone once, and drawn as in the customer app', async () => {
+  const [inbox, chat, service, row, archived] = await Promise.all([read('app/(tabs)/messages.tsx'), read('app/conversations/[id].tsx'), read('services/partner-messaging.ts'), read('components/ConvoRow.tsx'), read('app/conversations/archived.tsx')]);
+  // Keystone keeps ONE support chat per partner: the same chat comes back every time it is opened.
+  assert.match(service, /api\.post<PartnerConversationDetails>\('\/support\/conversations',\{category:'OTHER'\},\{signal\}\)/);
+  assert.match(service, /data\.type!=='CUSTOMER_SUPPORT'/);
+  // Before the chat exists the row opens /conversations/support, which asks Keystone for it and puts the chat in its place.
+  assert.match(inbox, /open\(support\?`\/conversations\/\$\{encodeURIComponent\(support\.id\)\}`:'\/conversations\/support'\)/);
+  assert.match(chat, /return id==='support'\?<OpenSupport\/>:<ConversationDetails\/>;/);
+  assert.match(chat, /router\.replace\(`\/conversations\/\$\{encodeURIComponent\(chat\.id\)\}` as never\)/);
+  assert.match(archived, /row\.type!=='CUSTOMER_SUPPORT'&&hasConversation\(row\)/);
+  // Drawn with Keystone's logo on the brand gradient, and the staff member's name on their first bubble.
+  assert.match(row, /colors=\{support\?t\.brandGradient:colors\}/);
+  assert.match(chat, /const title=isSupport\?'Keystone Support':chatTitle\(known,user\?\.id\)/);
+  assert.match(chat, /item\.first&&!mine&&isSupport\?<Text style=\{\[styles\.sender,\{color:t\.link\}\]\}>/);
+  // The customer app's composer and notes: a gradient send button, and the blocked and read-only notes as cards on the wallpaper.
+  assert.match(chat, /<LinearGradient colors=\{t\.buttonFace\} start=\{GRADIENT_120\.start\} end=\{GRADIENT_120\.end\} style=\{styles\.sendFace\}>/);
+  assert.match(chat, /<View accessibilityLiveRegion="polite" style=\{\[styles\.card,\{backgroundColor:theirsBg\}\]\}>/);
+  assert.match(chat, /No messages yet\. Say hello below\./);
 });

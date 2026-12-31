@@ -3,6 +3,7 @@ export { useTokens } from './useTokens';
 export { Icon, type IconName } from './Icon';
 export { Button } from './Button';
 export { Group, Cell, type Tone } from './List';
+export { ListRow, type RowTone } from './ListRow';
 export { Tag, Banner, StateView, Skeleton, ProgressBar, OfflineStrip, OfflineState, LoadError, useOnline, OFFLINE_TITLE, OFFLINE_BODY } from './Feedback';
 export { SkeletonScreen, type SkeletonVariant } from './SkeletonScreen';
 export { StatPill, StatRow } from './Stats';

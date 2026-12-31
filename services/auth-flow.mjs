@@ -13,6 +13,10 @@ export const GENERIC_VERIFY = 'We couldn’t verify your email. Check your conne
 export const RESEND_FAILED = 'We couldn’t send a new code right now. Try again in a few minutes.';
 export const ACCOUNT_EXISTS = 'An account already uses this email or mobile number.';
 export const WRONG_CODE = 'That code is wrong or has expired. Check it, or send a new code.';
+/** A wrong e-mail or password (401), as the customer app says it. The password field is outlined in red as well. */
+export const WRONG_PASSWORD = 'Wrong email or password.';
+/** The banner when Keystone refused one of the typed values: the field itself says what is wrong. */
+export const CHECK_FIELD = 'Check the highlighted field.';
 export const PASSWORD_NOT_KEPT = 'Your account is ready. Your sign-up password wasn’t kept, so set one with Forgot password on the sign-in screen.';
 /** Keystone's gap between two e-mailed codes, used when it does not say. */
 export const RESEND_SECONDS = 60;
@@ -66,6 +70,67 @@ export function signUpFailure(error) {
   return { message: GENERIC_SIGN_UP, actions: [] };
 }
 
+const EMAIL = /^\S+@\S+\.\S+$/;
+/** The ten digits of a mobile number as typed: spaces go, and a +91 / 91 prefix or a leading 0 is dropped. */
+export function mobileDigits(raw) {
+  let digits = String(raw ?? '').replace(/\D/g, '');
+  if (digits.length > 10 && digits.startsWith('91')) digits = digits.slice(2);
+  return digits.replace(/^0+/, '').slice(0, 10);
+}
+
+/**
+ * What is wrong with each Become a partner field, in the customer app's words (user/src/auth/registration.mjs), shown under that field.
+ * Keys: fullName, businessName, email, phone, password, confirm. Empty when the form can be sent.
+ */
+export function signUpFieldErrors(form) {
+  const errors = {};
+  const name = text(form?.fullName);
+  if (!name || !/[A-Za-z]/.test(name)) errors.fullName = 'Enter your full name.';
+  else if (name.length > 120) errors.fullName = 'At most 120 characters.';
+  const business = text(form?.businessName);
+  if (!business) errors.businessName = 'Enter your business name.';
+  else if (business.length > 120) errors.businessName = 'At most 120 characters.';
+  const email = text(form?.email).toLowerCase();
+  if (!EMAIL.test(email) || email.length > 254) errors.email = 'Enter a valid email address.';
+  const phone = mobileDigits(form?.phone);
+  if (!phone) errors.phone = 'Phone number is required.';
+  else if (phone.length < 10) errors.phone = `Enter all 10 digits (${phone.length} so far).`;
+  else if (!/^[6-9]\d{9}$/.test(phone)) errors.phone = 'Must start with 6, 7, 8 or 9.';
+  const password = String(form?.password ?? '');
+  if (password.length < 8) errors.password = 'At least 8 characters.';
+  else if (password.length > 128) errors.password = 'At most 128 characters.';
+  const confirm = String(form?.confirm ?? '');
+  if (!confirm) errors.confirm = 'Confirm your password.';
+  else if (confirm !== password) errors.confirm = 'Passwords do not match.';
+  return errors;
+}
+
+/** The field a refused sign-up names (Keystone's 400 message), so its message shows under that field; {} when it names none. */
+export function signUpServerFieldErrors(error) {
+  const status = statusOf(error);
+  if (status !== 400 && status !== 422) return {};
+  const message = sentence(error?.message);
+  const lower = message.toLowerCase();
+  if (!message) return {};
+  if (lower.includes('business')) return { businessName: message };
+  if (lower.includes('name')) return { fullName: message };
+  if (lower.includes('phone') && !lower.includes('email')) return { phone: message };
+  if (lower.includes('email') && lower.includes('phone')) return {};
+  if (lower.includes('email')) return { email: message };
+  if (lower.includes('confirm') || lower.includes('do not match')) return { confirm: message };
+  if (lower.includes('password')) return { password: message };
+  return {};
+}
+
+/** What is wrong with each Sign in field, in the customer app's words, shown under that field. */
+export function signInFieldErrors(form) {
+  const errors = {};
+  const email = text(form?.email);
+  if (!EMAIL.test(email) || email.length > 254) errors.email = 'Enter a valid email address.';
+  if (!form?.password) errors.password = 'Enter your password.';
+  return errors;
+}
+
 // ------------------------------------------------------------------ sign-in
 
 /**
@@ -83,7 +148,7 @@ export function signInFailure(error, typedEmail = '') {
     };
   }
   if (status === 429) return { kind: 'error', message: tooManyText(error) };
-  if (status === 401) return { kind: 'error', message: sentence(error?.message) || 'Invalid email or password.' };
+  if (status === 401) return { kind: 'error', message: WRONG_PASSWORD, passwordRejected: true };
   if (status >= 400 && status < 500 && text(error?.message)) return { kind: 'error', message: sentence(error.message) };
   return { kind: 'error', message: GENERIC_SIGN_IN };
 }
