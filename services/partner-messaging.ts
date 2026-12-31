@@ -14,7 +14,8 @@ export type PartnerConversation={
   blocked?:ChatBlock;
   participants?:ConversationParticipant[];
   /** `media`: what the latest message carries (its first file's kind, or its place), so a message without text still has a preview. */
-  lastMessage?:{id:string;body:string|null;createdAt:string;senderId:string;media?:ChatMediaKind|null}|null;
+  /** `card`: 'QUOTE' when it is the partner's quote card (its text is Keystone's fixed "Sent you a quote"). */
+  lastMessage?:{id:string;body:string|null;createdAt:string;senderId:string;media?:ChatMediaKind|null;card?:'QUOTE'|null}|null;
 };
 export type ChatMediaKind='IMAGE'|'VIDEO'|'DOCUMENT'|'LOCATION';
 /** A file in a message, as Keystone describes it (read through the chat's attachment route, never a public link). */
@@ -37,7 +38,37 @@ export type PartnerMessage={
   attachments?:ChatAttachment[];location?:ChatLocation|null;
   /** The sender's own retry key: lets the phone match a message that came in live with the one it is still sending. */
   clientMessageId?:string|null;
+  /** What the message is about: a quote card, and a chat line about a quote, carry its QUOTATION (none once withdrawn or hidden). */
+  references?:MessageReference[];
+  /** 'QUOTE': the partner's quote card, drawn from its quotation (its text is only Keystone's fixed "Sent you a quote"). */
+  card?:'QUOTE'|null;
 };
+export type QuoteDeclineReason='PRICE'|'OTHER_VENDOR'|'PLANS_CHANGED'|'NOT_A_FIT'|'OTHER';
+/**
+ * A quotation as this partner may see it now, worked out by Keystone every time messages are read. `version` is its current version (a
+ * card for an older one was replaced); `advanceAmountPaise` null means Keystone's default plan (30% when booking); `items` are the first
+ * three of `itemCount`; `changeRequested`: the customer asked for changes on the current version; the closure reason is why they declined.
+ * `asOf`: when Keystone read it. Of two summaries of one quotation the later read is current, whatever order they came in (none: an
+ * older server, older than any with one). `requestOpen` false: the customer closed or cancelled the request, so an open quote or one being
+ * revised can no longer be approved, changed or revised (left out by an older server: open).
+ */
+export type QuoteSummary={
+  status:'SENT'|'VIEWED'|'SELECTED'|'REJECTED'|'WITHDRAWN'|'EXPIRED'|'SUPERSEDED'|'DRAFT'|'UPDATING';
+  version:number;currency:string;totalAmount:string|null;advanceAmountPaise:number|null;validUntil:string|null;
+  items:{title:string;quantity:number}[];itemCount:number;changeRequested:boolean;
+  closureReasonCode:QuoteDeclineReason|null;closureReason:string|null;
+  asOf?:string|null;requestOpen?:boolean;
+};
+/** What a message is about. A QUOTATION names the version its card shows, and the quotation as it is now. */
+export type MessageReference={type:string;id:string;label?:string|null;version?:number|null;quote?:QuoteSummary|null};
+/** What "Send quote" can do with one of the customer's requests: write a quote, send the draft, revise it, share it again, or nothing. */
+export type QuoteAction='CREATE'|'SEND'|'REVISE'|'SHARE'|'NONE';
+export type QuoteOption={
+  requestId:string;invitationId:string|null;eventType:string|null;categoryId:string|null;eventDate:string|null;city:string|null;
+  locality:string|null;guestCount:number|null;quotation:{id:string;status:string;version:number}|null;action:QuoteAction;
+};
+/** `canQuote` false: the customer has no request this partner can quote. */
+export type QuoteOptions={canQuote:boolean;options:QuoteOption[]};
 export type PartnerMessagePage={messages:PartnerMessage[];nextCursor:string|null};
 const limit=30;
 export const partnerMessaging={
@@ -122,6 +153,34 @@ export const partnerMessaging={
   support: async(signal?:AbortSignal)=>{
     const {data}=await api.post<PartnerConversationDetails>('/support/conversations',{category:'OTHER'},{signal});
     if(!isUUID(data?.id)||data.type!=='CUSTOMER_SUPPORT')throw new Error('Keystone did not open your support chat. Try again.');
+    return data;
+  },
+  /** The customer's requests this partner can quote in this chat with them, and what to do with each. Only in a chat with a customer. */
+  quoteOptions: async(id:string,signal?:AbortSignal)=>{
+    if(!isUUID(id))throw new Error('Invalid conversation reference.');
+    const {data}=await api.get<QuoteOptions>(`/conversations/${encodeURIComponent(id)}/quote-options`,{signal});
+    if(typeof data?.canQuote!=='boolean'||!Array.isArray(data.options))throw new Error('Keystone returned invalid quote options.');
+    return data;
+  },
+  /**
+   * Every quotation with a card in this chat, as this partner may see it now (their draft included), by quotation id. Read when the chat
+   * opens, on each reload, after a quote is shared and on each `conversation:quote` signal, so a card far up the chat is current too.
+   */
+  quotes: async(id:string,signal?:AbortSignal)=>{
+    if(!isUUID(id))throw new Error('Invalid conversation reference.');
+    const {data}=await api.get<{quotes:Record<string,QuoteSummary>}>(`/conversations/${encodeURIComponent(id)}/quotes`,{signal});
+    const quotes=data?.quotes;
+    if(!quotes||typeof quotes!=='object'||Array.isArray(quotes))throw new Error('Keystone returned invalid quotes for this chat.');
+    return quotes;
+  },
+  /**
+   * Sends the partner's quote as a card in their chat with its customer (a draft is sent first; an open quote is shared again). Safe to
+   * repeat: there is one card per version and chat, and the same one comes back.
+   */
+  sendQuote: async(quotationId:string)=>{
+    if(!isUUID(quotationId))throw new Error('Invalid quote reference.');
+    const {data}=await api.post<{conversationId:string;messageId:string}>(`/quotations/${encodeURIComponent(quotationId)}/send-in-chat`,{});
+    if(!isUUID(data?.conversationId)||typeof data.messageId!=='string')throw new Error('Keystone did not confirm the quote in the chat. Open the chat to check before trying again.');
     return data;
   },
   /** Assigned vendors can only join an event thread that actually exists and the backend authorizes. */

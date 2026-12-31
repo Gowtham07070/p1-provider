@@ -10,6 +10,8 @@ export type LiveHandlers = {
   onRead?: (event: {conversationId:string;userId:string;lastReadSeq:number}) => void;
   onTyping?: (event: {conversationId:string;userId:string;state:'start'|'stop'}) => void;
   onPresence?: (event: {conversationId:string;userId:string;status:string}) => void;
+  /** A quotation with a card in this chat changed (viewed, answered, revised, closed): read the chat's quotes again. It carries no figures. */
+  onQuote?: (event: {conversationId:string;quotationId:string}) => void;
   onStatus?: (status: 'online'|'offline'|'connecting') => void;
   onReconcile?: () => void;
   onAccessRevoked?: () => void;
@@ -87,6 +89,7 @@ export class ConversationSocketManager {
       socket.on('conversation:read',this.read);
       socket.on('conversation:typing',this.typing);
       socket.on('conversation:presence',this.presence);
+      socket.on('conversation:quote',this.quote);
       socket.on('conversation:access-revoked',this.revoked);
       socket.on('conversation:error',this.error);
       socket.connect();
@@ -152,6 +155,7 @@ export class ConversationSocketManager {
   private read=(r:{conversationId:string;userId:string;lastReadSeq:number})=>{if(r?.conversationId)this.notify(r.conversationId,h=>h.onRead?.(r))};
   private typing=(r:{conversationId:string;userId:string;state:'start'|'stop'})=>{if(r?.conversationId)this.notify(r.conversationId,h=>h.onTyping?.(r))};
   private presence=(r:{conversationId:string;userId:string;status:string})=>{if(r?.conversationId)this.notify(r.conversationId,h=>h.onPresence?.(r))};
+  private quote=(r:{conversationId:string;quotationId:string})=>{if(r?.conversationId&&typeof r.quotationId==='string')this.notify(r.conversationId,h=>h.onQuote?.(r))};
   private revoked=(r:{conversationId:string})=>{
     if(!r?.conversationId)return;
     this.joined.delete(r.conversationId);
@@ -226,6 +230,7 @@ export class ConversationSocketManager {
     socket.off('conversation:read',this.read);
     socket.off('conversation:typing',this.typing);
     socket.off('conversation:presence',this.presence);
+    socket.off('conversation:quote',this.quote);
     socket.off('conversation:access-revoked',this.revoked);
     socket.off('conversation:error',this.error);
     socket.disconnect();

@@ -1,7 +1,7 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { Alert, AppState, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { keyboardBehavior, setKeyboardBackdrop, useKeyboardVisible } from '@/ui/keyboard';
@@ -13,13 +13,23 @@ import type { LiveMessage } from '@/realtime/conversation-manager';
 import { friendlyError } from '@/services/api';
 import { bubbleTime, chatRows, chatTitle, deliveryMark, hueIndex, otherNames, type ChatRow } from '@/services/chat-view.mjs';
 import { chatCache, mergeMessages } from '@/services/chat-cache';
-import { partnerMessaging, type ChatAction, type PartnerConversationDetails, type PartnerMessage } from '@/services/partner-messaging';
+import { partnerMessaging, type ChatAction, type PartnerConversationDetails, type PartnerMessage, type QuoteOption, type QuoteOptions, type QuoteSummary } from '@/services/partner-messaging';
 import { blockFromError, blockedNotice, chatActionError, chatActions } from '@/services/chat-actions.mjs';
 import { ChatActionsSheet } from '@/components/ChatActionsSheet';
 import { avatarColors } from '@/components/ConvoRow';
 import { MEDIA_WIDTH, MessageMedia } from '@/components/chat/MessageMedia';
 import { ChatMediaModals, useChatMedia, type ShownMessage } from '@/components/chat/useChatMedia';
-import { mediaSummary, messageMedia } from '@/services/chat-media.mjs';
+import { mediaSummary, messageMedia, type PickedChatFile } from '@/services/chat-media.mjs';
+import { QUOTE_CARD_WIDTH, QuoteCard } from '@/components/chat/QuoteCard';
+import { QuoteOptionsSheet } from '@/components/chat/QuoteOptionsSheet';
+import {
+  ASK_FOR_REQUEST, ASK_FOR_REQUEST_LINE, QUOTE_ALREADY_SHARED, QUOTE_BURST_MS, REQUEST_ARRIVED, alreadyInChat, askOutcome, cardQuote, cardVersions, currentQuotes,
+  debounce, fileQuoteChoices, isQuoteCard, isQuoteChat, mergeQuotes, noQuoteNote, offersFileQuote, quoteChoices, quoteControl, quoteNotice, quotePick, quoteRef,
+  quoteStep,
+  type QuoteControl, type QuoteHow, type QuotePick,
+} from '@/services/quote-chat.mjs';
+import { holdQuoteFile } from '@/services/quote-files.mjs';
+import { discardPickedFile } from '@/services/picked-files';
 import { isUUID, safeMessageBody } from '@/services/provider-readiness.mjs';
 import { conversationKind } from '@/services/tab-view.mjs';
 import { ChatWallpaper, chatWallpaperColors } from '@/ui/ChatWallpaper';
@@ -30,6 +40,9 @@ const newClientId=()=> 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=
   const n=Math.floor(Math.random()*16);
   return (c==='x'?n:n&3|8).toString(16);
 });
+
+/** The Send quote control last known for each chat (by chat and account), so it is in place the moment the chat opens again. Memory only. */
+const quoteOffers=new Map<string,QuoteControl>();
 
 /** `/conversations/support` (Keystone Support pinned in Messages, before its chat exists) opens the partner's one support chat first. */
 export default function ConversationScreen(){
@@ -82,6 +95,21 @@ function ConversationDetails(){
   // The messages on screen, for a load to tell what it found already there from what came in while it ran.
   const itemsRef=useRef(items);
   itemsRef.current=items;
+  const inputRef=useRef<ComponentRef<typeof TextInput>>(null);
+  // Each quotation as Keystone last read it for this partner (GET …/quotes), kept by when it was read, so a card far up the chat is current.
+  const [serverQuotes,setServerQuotes]=useState<Map<string,QuoteSummary>>(()=>new Map());
+  // The control beside the message box, from the customer's requests: Send quote, "Ask them to send a request", or none (also while unknown).
+  const [quoteOffer,setQuoteOffer]=useState<QuoteControl>(()=>quoteOffers.get(`${id}|${user?.id}`)??null);
+  // A chat with a customer that this partner writes in as its vendor (not one where this account is the customer): only there are quotes
+  // sent, whatever its contact sharing.
+  const quoteable=conversation?.id===id&&isQuoteChat(conversation,user?.id);
+  // Each look-up of the requests is numbered, so only the newest is shown; the quote reads, from wherever they are set off (see below).
+  const offerRead=useRef(0);
+  // The requests as last read, with the chat and account they are for: "Send as a quote" is offered from them at once, never after a read.
+  const offerSeen=useRef<{key:string;result:QuoteOptions}|null>(null);
+  const quoteSync=useRef({quotes:()=>{},all:()=>{}});
+  // What "Send as a quote" does with a PDF picked with Document (set further down, once the quote steps exist).
+  const fileQuote=useRef<(()=>((file:PickedChatFile)=>void)|null)|null>(null);
   // Another chat or account in this same screen starts from that chat's cache (the first render already did).
   const shownFor=useRef(`${id}|${user?.id}`);
   useEffect(()=>{
@@ -90,7 +118,8 @@ function ConversationDetails(){
     shownFor.current=key;
     const next=chatCache.thread(user?.id,id);
     setConversation(next?.details);setItems(next?.messages??[]);setNextCursor(next?.nextCursor??null);
-    setDraft('');setError('');setSendError('');setNotice('');setTyping(false);setOtherReadSeq(0);setMenuOpen(false);setAvatarOpen(false);
+    setDraft('');setError('');setSendError('');setNotice('');setTyping(false);setOtherReadSeq(0);setMenuOpen(false);setAvatarOpen(false);setQuotePicks(null);
+    setServerQuotes(new Map());setQuoteOffer(quoteOffers.get(key)??null);offerRead.current+=1;
     lastSeq.current=Math.max(0,...(next?.messages??[]).map(m=>Number(m.seq)||0));draftKey.current=null;setLive('connecting');
   },[id,user?.id]);
   // Whatever this chat shows is kept for the next time it opens.
@@ -149,6 +178,9 @@ function ConversationDetails(){
         });
         if(conversation.access==='participant')void partnerMessaging.markRead(id).catch(()=>undefined);
       }).catch(()=>undefined);
+      // The cards' quotations and the customer's requests too: a card far up the chat is not on the page just read, and a request sent
+      // since (it posts nothing in the chat) brings Send quote in place of "Ask them to send a request".
+      quoteSync.current.all();
     };
     const incoming=(item:LiveMessage)=>{
       if(item.conversationId!==id||accountRef.current!==owner)return;
@@ -165,8 +197,12 @@ function ConversationDetails(){
       if(item.conversationId!==id||accountRef.current!==owner)return;
       setItems(old=>old.map(row=>row.id===item.id?{...row,...item as unknown as PartnerMessage}:row));
     };
+    // Any change to a quote with a card here (viewed, answered, being revised, another vendor chosen) comes as a bare signal: a burst of
+    // them is read once, the cards' quotations and the requests behind Send quote together.
+    const quoteBurst=debounce(()=>quoteSync.current.all(),QUOTE_BURST_MS);
     const stop=watchConversation(owner,id,{
       onMessage:incoming,onSystem:incoming,onEdited:patch,onWithdrawn:patch,onModerated:patch,
+      onQuote:event=>{if(event.conversationId===id&&accountRef.current===owner)quoteBurst.call()},
       onStatus:setLive,onReconcile:reconcile,getLastSeq:()=>lastSeq.current,
       onRead:item=>{if(item.userId!==owner)setOtherReadSeq(v=>Math.max(v,item.lastReadSeq))},
       onTyping:item=>{
@@ -181,7 +217,7 @@ function ConversationDetails(){
     const lifecycle=AppState.addEventListener('change',state=>{if(state==='active'){resumeConversations();reconcile()}else if(state==='background')pauseConversations()});
     const fallback=setInterval(()=>{if(AppState.currentState==='active')reconcile()},25000);
     return()=>{
-      stop();lifecycle.remove();clearInterval(fallback);
+      stop();lifecycle.remove();clearInterval(fallback);quoteBurst.cancel();
       sendTyping(id,false);
       if(typingStop.current)clearTimeout(typingStop.current);
       if(remoteTypingStop.current)clearTimeout(remoteTypingStop.current);
@@ -240,13 +276,19 @@ function ConversationDetails(){
       setItems(previous=>[confirmed,...previous.filter(item=>item.id!==confirmed.id)]);
       setNotice(confirmed.deliveryStatus==='PENDING'?'Keystone is checking your message before it’s delivered.':'');
     },
-    onBlocked:block=>setConversation(current=>current?{...current,blocked:block}:current)});
+    onBlocked:block=>setConversation(current=>current?{...current,blocked:block}:current),
+    quoteFile:()=>fileQuote.current?.()??null});
   // Those still on their way sit below the rest until Keystone confirms them; one that already came back live is not shown twice.
   const shown=useMemo<ShownMessage[]>(()=>{
     const arrived=new Set(items.map(m=>m.clientMessageId).filter(Boolean));
     return [...media.outgoing.filter(m=>!arrived.has(m.id)),...items];
   },[media.outgoing,items]);
   const rows=useMemo(()=>chatRows(shown),[shown]);
+  // Each quotation's current summary: of those on the messages and Keystone's read of the chat's quotes, the one read last. Every card for
+  // it shows the customer's latest answer.
+  const quotes=useMemo(()=>currentQuotes(items,serverQuotes),[items,serverQuotes]);
+  // The versions each quotation has cards for here (one per version sent): the newest is the one the customer was sent last.
+  const sentVersions=useMemo(()=>cardVersions(items),[items]);
   const insets=useSafeAreaInsets();
   const keyboardOpen=useKeyboardVisible();
   const ground=chatWallpaperColors(scheme).ground;
@@ -263,6 +305,33 @@ function ConversationDetails(){
    * whether this chat is still the screen in front (to go back only from here). */
   const acting=useRef(false),acted=useRef(0),inFront=useRef(false);
   useFocusEffect(useCallback(()=>{inFront.current=true;return()=>{inFront.current=false}},[]));
+  // Send quote: the customer's requests to pick from (when there are several, or how to write the only one), with the key of a PDF picked
+  // in the chat to send as the quote; and a look-up or send on its way (one at a time).
+  const [quotePicks,setQuotePicks]=useState<{options:QuoteOption[];file:string|null}|null>(null);
+  const [quoting,setQuoting]=useState(false);
+  const quoteLock=useRef(false);
+  /** The cards' quotations as Keystone sees them now; an answer read earlier than what the chat already holds changes nothing. */
+  const readQuotes=(owner:string)=>{
+    if(!id)return;
+    const key=`${id}|${owner}`;
+    void partnerMessaging.quotes(id).then(fresh=>{if(accountRef.current===owner&&shownFor.current===key)setServerQuotes(old=>mergeQuotes(old,fresh))}).catch(()=>undefined);
+  };
+  /** The control the customer's requests allow beside the message box, kept for the next time this chat opens. */
+  const showOffer=(owner:string,result:QuoteOptions)=>{
+    const control=quoteControl(result);
+    quoteOffers.set(`${id}|${owner}`,control);setQuoteOffer(control);offerSeen.current={key:`${id}|${owner}`,result};
+  };
+  const readOffer=(owner:string)=>{
+    if(!id)return;
+    const key=`${id}|${owner}`,read=offerRead.current+=1;
+    void partnerMessaging.quoteOptions(id).then(result=>{if(read===offerRead.current&&accountRef.current===owner&&shownFor.current===key)showOffer(owner,result)}).catch(()=>undefined);
+  };
+  quoteSync.current={
+    quotes:()=>{if(quoteable&&user?.id)readQuotes(user.id)},
+    all:()=>{if(quoteable&&user?.id){readQuotes(user.id);readOffer(user.id)}},
+  };
+  // Both are read whenever the chat comes into view (so also on coming back from the quote form) and on each reload.
+  useFocusEffect(useCallback(()=>{quoteSync.current.all()},[quoteable,id,user?.id,reload]));
   const onScroll=(e:NativeSyntheticEvent<NativeScrollEvent>)=>{const away=e.nativeEvent.contentOffset.y>320;if(away!==awayFromBottom)setAwayFromBottom(away)};
 
   // A full placeholder only when nothing is known about this chat yet (opened from a link, not from the list).
@@ -318,16 +387,174 @@ function ConversationDetails(){
     catch(cause){setSendError(chatActionError(cause))}
     finally{setUnblocking(false)}
   };
+  // Send quote is offered in a chat with a customer whatever its contact sharing (unlike the paperclip): a quote card carries no contact
+  // details. It shows only while one of the customer's requests has something to do; with no request at all, "Ask them to send a request".
+  const offer=quoteable?quoteOffer:null;
+  /** The newest messages read again and merged in, so the card Keystone just posted is on screen at once. Returns their ids. */
+  const pullNewest=async(owner:string)=>{
+    if(!id)return new Set<string>();
+    const page=await partnerMessaging.messages(id);
+    if(accountRef.current!==owner)return new Set<string>();
+    lastSeq.current=Math.max(lastSeq.current,...page.messages.map(m=>Number(m.seq)||0));
+    setItems(old=>mergeMessages(old,page.messages));
+    return new Set(page.messages.map(m=>m.id));
+  };
+  // A card opens its quote; Revise opens the form for the next version. Both come back to this chat once sent.
+  const openQuote=(quotationId:string)=>router.push({pathname:'/quotations/[quotationId]',params:{quotationId,conversationId:id}} as never);
+  const reviseQuote=(quotationId:string)=>router.push({pathname:'/quotations/create',params:{revisionOf:quotationId,conversationId:id}} as never);
+  /** An open quote's card posted again in this chat (Keystone keeps one card per version: one already here stays the only one). */
+  const shareQuote=async(quotationId:string)=>{
+    const owner=user?.id;
+    if(!id||!owner||quoteLock.current)return;
+    quoteLock.current=true;setQuoting(true);setSendError('');setNotice('');
+    // What was on screen before asking: the card Keystone posts usually comes in live before its answer does, and is still a new one.
+    const before=new Set(itemsRef.current.map(m=>m.id));
+    try{
+      const sent=await partnerMessaging.sendQuote(quotationId);
+      if(accountRef.current!==owner)return;
+      const newest=await pullNewest(owner).catch(()=>null);
+      if(accountRef.current!==owner)return;
+      quoteSync.current.all();
+      if(alreadyInChat(before,sent.messageId,newest))setNotice(QUOTE_ALREADY_SHARED);
+    }catch(cause){
+      if(accountRef.current!==owner)return;
+      // Refused because the chat is blocked: the reason replaces the message box, as for a message.
+      const block=blockFromError(cause);
+      if(block){setConversation(current=>current?{...current,blocked:block}:current);return}
+      setSendError(friendlyError(cause));
+    }
+    finally{quoteLock.current=false;setQuoting(false)}
+  };
+  /**
+   * What a request's action does: the quote form (a new quote in the way picked, or with a PDF picked here), or a draft's own screen (both
+   * come back here once sent), or the card again at once.
+   */
+  const quoteFor=(option:QuoteOption,how?:QuoteHow)=>{
+    const step=id?quoteStep(option,id,how):null;
+    if(!step)return;
+    if(step.kind==='form'){router.push({pathname:'/quotations/create',params:step.params} as never);return}
+    // A draft is sent from its own screen, which first checks its PDF and its valid-until date.
+    if(step.kind==='open'){openQuote(step.quotationId);return}
+    void shareQuote(step.quotationId);
+  };
+  /**
+   * Send quote: the customer's requests read again, so the choice is current (and the control with it). None to act on: a word why. One
+   * with a quote to send, revise or share: straight to it. More, or one with no quote yet: the sheet (to pick the request, or how to write
+   * the new quote: the partner's own PDF, or the details).
+   */
+  const openQuotes=async()=>{
+    const owner=user?.id;
+    if(!id||!owner||quoteLock.current)return;
+    quoteLock.current=true;setQuoting(true);setSendError('');setNotice('');
+    // This answer is the newest: one read in the background before it changes nothing.
+    offerRead.current+=1;
+    let next:QuotePick={kind:'none'};
+    try{
+      const result=await partnerMessaging.quoteOptions(id);
+      if(accountRef.current!==owner)return;
+      showOffer(owner,result);
+      next=quotePick(quoteChoices(result));
+      if(next.kind==='none')setNotice(noQuoteNote(result));
+      else if(next.kind==='sheet')setQuotePicks({options:next.options,file:null});
+    }catch(cause){if(accountRef.current===owner)setSendError(friendlyError(cause))}
+    finally{quoteLock.current=false;setQuoting(false)}
+    if(next.kind==='go')quoteFor(next.option);
+  };
+  /**
+   * "Ask them to send a request": the requests are read again first. The customer sent one since: Send quote shows, and a word says so.
+   * Otherwise (also when they could not be read) a short, polite line goes in the message box, for the partner to send or change. It is
+   * never sent by itself.
+   */
+  const askForRequest=async()=>{
+    const owner=user?.id;
+    if(!id||!owner||quoteLock.current)return;
+    quoteLock.current=true;setQuoting(true);setSendError('');setNotice('');
+    offerRead.current+=1;
+    let control:QuoteControl='ASK';
+    try{
+      const result=await partnerMessaging.quoteOptions(id);
+      if(accountRef.current!==owner||shownFor.current!==`${id}|${owner}`)return;
+      showOffer(owner,result);
+      control=quoteControl(result);
+    }catch{/* Not read: asking for a request is still the thing to do. */}
+    finally{quoteLock.current=false;setQuoting(false)}
+    if(accountRef.current!==owner||shownFor.current!==`${id}|${owner}`)return;
+    if(askOutcome(control)==='NOTICE'){setNotice(REQUEST_ARRIVED);return}
+    // Anything typed meanwhile stays.
+    setDraft(current=>current||ASK_FOR_REQUEST_LINE);draftKey.current=null;
+    inputRef.current?.focus();
+  };
+  /**
+   * "Send as a quote" tapped: the customer's requests read again, to pick the one the PDF is the quote for (no quote yet, a draft, or one to
+   * revise). One: its form opens in PDF mode with the file. More: pick it in the sheet. None now, or not read: a word why, and the file goes.
+   */
+  const quoteWithFile=async(owner:string,key:string,file:PickedChatFile)=>{
+    if(!id){discardPickedFile(file.uri);return}
+    // Another quote step is still going (a share, Send quote): said, rather than the tap doing nothing.
+    if(quoteLock.current){discardPickedFile(file.uri);setNotice('Your last quote step is still going. Try again in a moment.');return}
+    quoteLock.current=true;setQuoting(true);setSendError('');setNotice('');
+    offerRead.current+=1;
+    let choices:QuoteOption[]=[];
+    try{
+      const result=await partnerMessaging.quoteOptions(id);
+      if(accountRef.current===owner&&shownFor.current===key){
+        showOffer(owner,result);
+        choices=fileQuoteChoices(result);
+        if(!choices.length)setNotice(noQuoteNote(result));
+      }
+    }catch(cause){if(accountRef.current===owner&&shownFor.current===key)setSendError(friendlyError(cause))}
+    finally{quoteLock.current=false;setQuoting(false)}
+    // The form takes the file by a key held in memory, never by its path in the route. Only while this chat is still in front: a late
+    // answer never opens the form over a screen the partner has gone on to.
+    const held=choices.length&&inFront.current&&accountRef.current===owner&&shownFor.current===key?holdQuoteFile(file):null;
+    if(!held){discardPickedFile(file.uri);return}
+    if(choices.length===1)quoteFor(choices[0],{file:held});
+    else setQuotePicks({options:choices,file:held});
+  };
+  /**
+   * "Send as a quote", for a PDF picked with Document: decided at once from the requests this chat last read (on focus, each reconcile and
+   * every 25 s), so the confirm step never waits on Keystone. Offered only while Send quote shows and, by that read, one request can take it.
+   */
+  fileQuote.current=()=>{
+    const owner=user?.id;
+    if(!id||!owner||!quoteable||quoteLock.current)return null;
+    const key=`${id}|${owner}`;
+    if(!offersFileQuote(offer,offerSeen.current?.key===key?offerSeen.current.result:null))return null;
+    return (file:PickedChatFile)=>{void quoteWithFile(owner,key,file)};
+  };
   const empty=!draft.trim()||!conversation;
 
   const renderRow=({item}:{item:ChatRow<ShownMessage>})=>{
     if(item.kind==='day')return <View style={styles.center}><View style={[styles.dayChip,{backgroundColor:theirsBg}]}><Text style={[styles.dayText,{color:t.secondary}]}>{item.label}</Text></View></View>;
     const row=item.message;
-    if(item.kind==='system')return <View style={styles.center}><View style={[styles.note,{backgroundColor:noteBg}]}><Text style={[styles.noteText,{color:noteInk}]}>{row.body||'Conversation update'}</Text></View></View>;
+    // A line about a quote reads with the customer's reason when they declined it ("Quote declined: Price is too high").
+    if(item.kind==='system')return <View style={styles.center}><View style={[styles.note,{backgroundColor:noteBg}]}><Text style={[styles.noteText,{color:noteInk}]}>{quoteNotice(row,quotes)||'Conversation update'}</Text></View></View>;
     const mine=row.senderId===user?.id;
     const removed=Boolean(row.withdrawnAt||row.moderationHiddenAt||row.body==null);
     const mark=deliveryMark(row,user?.id,otherReadSeq);
     const sender=row.sender?.name||'Event team';
+    // The time and the ticks, in the bubble's bottom-right corner.
+    const meta=<View style={styles.meta}>
+        <Text style={[styles.time,{color:t.secondary}]}>{bubbleTime(row.createdAt)}</Text>
+        {mark==='pending'?<Icon name="clock" size={13} color={t.secondary} strokeWidth={2}/>
+          :mark?<Icon name="checks" size={15} color={mark==='read'?(scheme==='dark'?'#53BDEB':'#1E88C9'):t.secondary} strokeWidth={2}/>:null}
+    </View>;
+    // A quote card: the quote as it stands now, in a bubble of its own as wide as a photo, with the time and ticks under it.
+    const quoteCard=isQuoteCard(row)?quoteRef(row):null;
+    if(quoteCard){
+      const bg=mine?mineBg:theirsBg;
+      return <View style={[styles.line,mine?styles.lineMine:styles.lineTheirs,{marginTop:item.first?8:2}]}>
+        <View style={[styles.bubble,styles.quoteBubble,{backgroundColor:bg},item.first&&(mine?{borderTopRightRadius:0}:{borderTopLeftRadius:0})]}>
+          {item.first?<Svg width={8} height={13} style={mine?styles.tailMine:styles.tailTheirs}>
+            <Path d={mine?'M0 0H8C6.4 1.6 2.2 6.6 0 12.5Z':'M8 0H0C1.6 1.6 5.8 6.6 8 12.5Z'} fill={bg}/>
+          </Svg>:null}
+          <QuoteCard reference={quoteCard} quote={cardQuote(quoteCard,quotes)} versions={sentVersions.get(quoteCard.id)} when={`${bubbleTime(row.createdAt)}${mark==='read'?', read':mark==='pending'?', waiting':''}`}
+            onOpen={()=>openQuote(quoteCard.id)} onRevise={()=>reviseQuote(quoteCard.id)}/>
+          <View style={styles.mediaFoot}/>
+          {meta}
+        </View>
+      </View>;
+    }
     // Photos, videos, documents or a place: drawn in the bubble above the caption (the message's text, which may be empty).
     const hasMedia=!removed&&messageMedia(row).any;
     const caption=row.body?.trim()?row.body:'';
@@ -339,11 +566,7 @@ function ConversationDetails(){
           {removed?'This message was removed':row.body}
           <Text style={styles.spacer}>{mine?SPACER_MINE:SPACER_THEIRS}</Text>
         </Text>}
-        <View style={styles.meta}>
-            <Text style={[styles.time,{color:t.secondary}]}>{bubbleTime(row.createdAt)}</Text>
-            {mark==='pending'?<Icon name="clock" size={13} color={t.secondary} strokeWidth={2}/>
-              :mark?<Icon name="checks" size={15} color={mark==='read'?(scheme==='dark'?'#53BDEB':'#1E88C9'):t.secondary} strokeWidth={2}/>:null}
-        </View>
+        {meta}
     </>;
     return <View style={[styles.line,mine?styles.lineMine:styles.lineTheirs,{marginTop:item.first?8:2}]}>
       {/* A bubble with media is not one block for the screen reader: its photos, documents and place are each opened on their own. */}
@@ -407,6 +630,8 @@ function ConversationDetails(){
       </Pressable>:null}
     </View>
     {menuOpen&&menuItem?<ChatActionsSheet item={menuItem} name={title} onClosed={()=>setMenuOpen(false)} onAction={key=>void actFromMenu(key)}/>:null}
+    {quotePicks?<QuoteOptionsSheet options={quotePicks.options} file={Boolean(quotePicks.file)} onClosed={()=>setQuotePicks(null)}
+      onPick={(option,mode)=>quoteFor(option,{mode,file:quotePicks.file})}/>:null}
     {id?<ChatMediaModals media={media} conversationId={id} title={title}/>:null}
 
     <KeyboardAvoidingView style={styles.safe} behavior={keyboardBehavior('screen')}>
@@ -446,16 +671,28 @@ function ConversationDetails(){
       </View>:canWrite?<View style={[styles.composer,{paddingBottom:bottom}]}>
         {sendError?<Text accessibilityRole="alert" style={[styles.hint,{color:t.danger,backgroundColor:t.dangerBg}]}>{sendError}</Text>
           :notice?<Text accessibilityLiveRegion="polite" style={[styles.hint,{color:noteInk,backgroundColor:noteBg}]}>{notice}</Text>:null}
+        {/* No request between them yet: in place of Send quote, a line to ask for one (put in the box, for the partner to send). */}
+        {offer==='ASK'&&!draft?<Pressable onPress={()=>void askForRequest()} disabled={quoting} accessibilityRole="button" accessibilityLabel={ASK_FOR_REQUEST}
+          accessibilityHint="Puts a message asking for one in the message box, for you to send" accessibilityState={{disabled:quoting,busy:quoting}} hitSlop={4}
+          style={({pressed})=>[styles.ask,{backgroundColor:theirsBg},(pressed||quoting)&&{opacity:.6}]}>
+          <Icon name="receipt" size={16} color={t.link} strokeWidth={2}/>
+          <Text style={[styles.askText,{color:t.link}]}>{ASK_FOR_REQUEST}</Text>
+        </Pressable>:null}
         <View style={styles.inputRow}>
           <View style={[styles.inputPill,{backgroundColor:theirsBg}]}>
             {/* Never made read-only while sending: on Android that drops the keyboard after every message. */}
-            <TextInput accessibilityLabel="Message" multiline value={draft} onChangeText={change} maxLength={10000} blurOnSubmit={false}
+            <TextInput accessibilityLabel="Message" ref={inputRef} multiline value={draft} onChangeText={change} maxLength={10000} blurOnSubmit={false}
               placeholder="Message" placeholderTextColor={t.tertiary} style={[styles.input,{color:t.ink}]}/>
             {/* WhatsApp's paperclip and, while nothing is typed, its camera, inside the box. */}
             <Pressable onPress={media.openAttach} accessibilityRole="button" accessibilityLabel="Attach a document, photo, video or location" hitSlop={4}
               style={({pressed})=>[styles.pillButton,pressed&&{opacity:.6}]}>
               <Icon name="clip" size={22} color={t.secondary} strokeWidth={2}/>
             </Pressable>
+            {/* Send quote, like WhatsApp's ₹ beside the paperclip (and, like the camera, out of the way while typing). */}
+            {offer==='SEND'&&!draft?<Pressable onPress={()=>void openQuotes()} disabled={quoting} accessibilityRole="button" accessibilityLabel="Send quote"
+              accessibilityState={{disabled:quoting,busy:quoting}} hitSlop={4} style={({pressed})=>[styles.pillButton,(pressed||quoting)&&{opacity:.5}]}>
+              <Icon name="receipt" size={22} color={t.secondary} strokeWidth={2}/>
+            </Pressable>:null}
             {!draft?<Pressable onPress={media.openCamera} accessibilityRole="button" accessibilityLabel="Take a photo or video" hitSlop={4}
               style={({pressed})=>[styles.pillButton,pressed&&{opacity:.6}]}>
               <Icon name="camera" size={22} color={t.secondary} strokeWidth={2}/>
@@ -527,11 +764,16 @@ const styles=StyleSheet.create({
   jump:{position:'absolute',right:12,bottom:10,width:40,height:40,borderRadius:20,alignItems:'center',justifyContent:'center',boxShadow:'0px 2px 6px 0px rgba(0,0,0,0.18)'},
   composer:{paddingHorizontal:8,paddingTop:6,gap:6},
   hint:{alignSelf:'center',fontSize:12,lineHeight:15,paddingHorizontal:10,paddingVertical:5,borderRadius:8,overflow:'hidden'},
+  // "Ask them to send a request": a chip floating on the wallpaper just above the message box.
+  ask:{alignSelf:'flex-start',flexDirection:'row',alignItems:'center',gap:6,marginLeft:4,paddingHorizontal:12,minHeight:34,borderRadius:17,boxShadow:'0px 1px 1px 0px rgba(0,0,0,0.08)'},
+  askText:{fontSize:14,lineHeight:18,fontWeight:'600'},
   inputRow:{flexDirection:'row',alignItems:'flex-end',gap:6},
   // The box holds the text, then the paperclip and camera at its right edge (they stay at the bottom as the text grows).
   inputPill:{flex:1,flexDirection:'row',alignItems:'flex-end',borderRadius:24,minHeight:48,paddingLeft:16,paddingRight:4,boxShadow:'0px 1px 1px 0px rgba(0,0,0,0.08)'},
   pillButton:{width:40,height:48,alignItems:'center',justifyContent:'center'},
   caption:{marginTop:5},
+  // A quote card reaches 3 points from its bubble's edges, as photos do.
+  quoteBubble:{width:QUOTE_CARD_WIDTH+6,paddingHorizontal:3,paddingTop:3},
   mediaFoot:{height:16},
   // Reaches the bubble's edges with the bubble's own padding, so the time inside it sits in the same corner as in any other bubble.
   mediaText:{marginHorizontal:-9,paddingHorizontal:9,marginBottom:-6,paddingBottom:6},

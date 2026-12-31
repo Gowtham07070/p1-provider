@@ -86,7 +86,7 @@ export default function InquiryDetail() {
 
       {stage === 'BOOKED' ? (
         <Banner tone="ok" icon="check" title="Booked">
-          {accepted ? `The customer accepted your quote of ${inr(accepted.totalAmount)}. Follow it in Bookings.` : 'The customer booked you for this event. Follow it in Bookings.'}
+          {accepted ? `The customer approved your quote of ${inr(accepted.totalAmount)}. Follow it in Bookings.` : 'The customer booked you for this event. Follow it in Bookings.'}
         </Banner>
       ) : stage === 'CLOSED' ? (
         <Banner tone="brand" icon="info" title="This lead is closed">It no longer takes new quotes.</Banner>

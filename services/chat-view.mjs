@@ -2,6 +2,7 @@
  * How chats read, WhatsApp style: who a chat is with, the preview line, day separators and grouped bubbles. Kept free of React Native
  * so it can be unit tested.
  */
+import { QUOTE_PREVIEW, isQuotePreview } from './quote-chat.mjs';
 
 const KIND_TITLE = { EVENT_COORDINATION: 'Event team', CUSTOMER_SUPPORT: 'Keystone support', CUSTOMER_ADMIN: 'Keystone support', SHARED_EVENT: 'Shared event chat' };
 /** Bubbles from the same person within this long read as one group (one tail, tight spacing). */
@@ -48,11 +49,15 @@ export function hasConversation(conversation) {
 /** What a last message without text says in the preview, by what it carries (Keystone's `lastMessage.media`). */
 export const MEDIA_PREVIEW = Object.freeze({ IMAGE: '📷 Photo', VIDEO: '🎥 Video', DOCUMENT: '📄 Document', LOCATION: '📍 Location' });
 
-/** The preview line under a chat: "You: …" for my own last message; one line, trimmed. A photo, video, document or place sent without text says so. */
+/**
+ * The preview line under a chat: "You: …" for my own last message; one line, trimmed. A photo, video, document or place sent without text
+ * says so, and my quote card reads "Quote sent" (not its fixed text, which is written to the customer).
+ */
 export function previewText(conversation, meId) {
   const last = conversation?.lastMessage;
   const body = typeof last?.body === 'string' ? last.body.replace(/\s+/g, ' ').trim() : '';
   if (!last) return 'No messages yet';
+  if (isQuotePreview(last, meId)) return QUOTE_PREVIEW;
   const shown = body || MEDIA_PREVIEW[last.media] || '';
   if (!shown) return 'Message unavailable';
   return last.senderId && last.senderId === meId ? `You: ${shown}` : shown;

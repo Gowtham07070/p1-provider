@@ -41,21 +41,27 @@ type Options = {
   onConfirmed: (message: PartnerMessage) => void;
   /** Keystone refused it because the chat is blocked. */
   onBlocked: (block: ChatBlock) => void;
+  /**
+   * A PDF picked with Document may go as the partner's quote instead, where the customer has a request to quote here: what "Send as a quote"
+   * does with the file, or null (no such request, or not a chat where this partner quotes). Decided at once from what the chat already read,
+   * so the confirm step never waits on Keystone.
+   */
+  quoteFile?: () => ((file: PickedChatFile) => void) | null;
 };
 
 /**
  * Photos, videos, documents and places for one chat screen: the paperclip's sheet, the camera, the pickers and the preview, the messages on
  * their way (kept in services/chat-outgoing.ts, so leaving the chat and coming back shows them as they are), and the full-screen viewers.
  */
-export function useChatMedia({ conversationId, ownerId, ready, locked, onConfirmed, onBlocked }: Options) {
+export function useChatMedia({ conversationId, ownerId, ready, locked, onConfirmed, onBlocked, quoteFile }: Options) {
   const { token, renew, refresh } = useMediaToken();
   const [attachOpen, setAttachOpen] = useState(false);
   const [preview, setPreview] = useState<PickedChatFile[] | null>(null);
   const [placing, setPlacing] = useState(false);
   const [viewing, setViewing] = useState<MediaOpen | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
-  const latest = useRef({ conversationId, ownerId, onConfirmed, onBlocked });
-  latest.current = { conversationId, ownerId, onConfirmed, onBlocked };
+  const latest = useRef({ conversationId, ownerId, onConfirmed, onBlocked, quoteFile });
+  latest.current = { conversationId, ownerId, onConfirmed, onBlocked, quoteFile };
   const previewRef = useRef(preview);
   previewRef.current = preview;
   const picking = useRef(false);
@@ -130,9 +136,14 @@ export function useChatMedia({ conversationId, ownerId, ready, locked, onConfirm
     if (!file) return;
     const problem = documentProblem(file);
     if (problem) { discardPickedFile(file.uri); Alert.alert('This document can’t be sent', problem); return; }
-    Alert.alert('Send this document?', [file.name, fileSizeLabel(file.size)].filter(Boolean).join(' · '), [
+    // Where the customer has a request to quote, the same PDF can go as the partner's quote, beside sending it as a file.
+    const asQuote = latest.current.quoteFile?.() ?? null;
+    const about = [file.name, fileSizeLabel(file.size)].filter(Boolean).join(' · ');
+    Alert.alert('Send this document?', asQuote ? `${about}\n\nSend it in the chat as a file, or as your quote for their request.` : about, [
       { text: 'Cancel', style: 'cancel', onPress: () => discardPickedFile(file.uri) },
-      { text: 'Send', onPress: () => enqueue([file], '', null) },
+      // The quote form takes the file from here (it is uploaded to the quote, not posted in the chat).
+      ...(asQuote ? [{ text: 'Send as a quote', onPress: () => asQuote(file) }] : []),
+      { text: asQuote ? 'Send as a file' : 'Send', onPress: () => enqueue([file], '', null) },
     ], { cancelable: true, onDismiss: () => discardPickedFile(file.uri) });
   });
   /**

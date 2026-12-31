@@ -7,6 +7,12 @@ import { useAuth } from '@/providers/AuthProvider';
 import { friendlyError, normalizeApiError } from '@/services/api';
 import { inquiries, quotations, type QuoteChangeRequest } from '@/services/client';
 import { MessageCustomerButton } from '@/components/MessageCustomerButton';
+import { partnerMessaging } from '@/services/partner-messaging';
+import { blockFromError, blockedNotice } from '@/services/chat-actions.mjs';
+import { isUUID } from '@/services/provider-readiness.mjs';
+import {
+  DRAFT_LAPSED, QUOTE_NOT_IN_CHAT, QUOTE_SENT_CHECK, QUOTE_UNCONFIRMED, answerLost, chatSendOutcome, declinedLabel, draftLapsed, hasQuoteCard, quoteSendProblem, requestIsClosed,
+} from '@/services/quote-chat.mjs';
 import { quoteDocuments, type QuoteDocument, type QuoteUploadStep } from '@/services/quote-documents';
 import { fileSize, isPdfQuote } from '@/services/quote-form.mjs';
 import { quotePlanRows, quoteStatus, quoteValidity } from '@/services/quote-view.mjs';
@@ -20,9 +26,12 @@ const UPLOAD_LABEL: Record<QuoteUploadStep, string> = { uploading: 'Uploading PD
 /**
  * One quote (v2): where it stands and its total first, then the PDF (open, add or replace it), the items, the terms and the earlier
  * versions. The next step sits in the bar at the bottom: send a draft, or revise or withdraw a sent quote.
+ * Opened from a chat (`conversationId`: its quote card, or Send quote for a draft), sending posts the quote in that chat as a card and goes
+ * back to it, and a revision goes back to it once sent.
  */
 export default function QuotationDetail() {
-  const { quotationId } = useLocalSearchParams<{ quotationId: string }>();
+  const { quotationId, conversationId } = useLocalSearchParams<{ quotationId: string; conversationId?: string }>();
+  const chatId = isUUID(conversationId) ? conversationId : null;
   const t = useTokens();
   const { user } = useAuth();
   const [data, setData] = useState<Quotation>();
@@ -53,15 +62,53 @@ export default function QuotationDetail() {
 
   const refresh = () => { setRefreshing(true); setReload((n) => n + 1); };
 
+  /**
+   * Why sending or withdrawing failed, in words: a draft whose date has passed says what to do. From a chat, the quote and the chat's newest
+   * messages are read again: it all went through and only the answer was lost (null: back to the chat, as when it works); Keystone sent it
+   * but refused its card (a blocked chat, say); sent, but the answer was lost before its card was seen; or nothing could be read.
+   */
+  const failure = async (kind: 'send' | 'withdraw', cause: unknown): Promise<string | null> => {
+    const problem = normalizeApiError(cause);
+    if (kind === 'send') {
+      const lapsedNow = quoteSendProblem(problem);
+      if (lapsedNow) return lapsedNow;
+      if (chatId) {
+        const [now, newest] = await Promise.all([
+          quotations.get(quotationId).catch(() => undefined),
+          partnerMessaging.messages(chatId).then(page => page.messages).catch(() => null),
+        ]);
+        const outcome = chatSendOutcome({ sent: now ? now.status !== 'DRAFT' : null, chat: true, carded: now && newest ? hasQuoteCard(newest, quotationId, now.version) : null, lost: answerLost(problem) });
+        if (outcome === 'IN_CHAT') return null;
+        if (outcome === 'SENT_CHECK') return QUOTE_SENT_CHECK;
+        if (outcome === 'CARD_MISSING') {
+          const block = blockFromError(problem);
+          return `${QUOTE_NOT_IN_CHAT} ${block ? `${blockedNotice(block)?.title}.` : 'Share it again with Send quote in the chat.'}`;
+        }
+        if (outcome === 'UNKNOWN') return `${QUOTE_UNCONFIRMED} ${friendlyError(cause)}`;
+      }
+    }
+    return friendlyError(cause);
+  };
+
   const action = (kind: 'send' | 'withdraw') => Alert.alert(
-    kind === 'send' ? 'Send this quote to the customer?' : 'Withdraw this quote?',
-    kind === 'send' ? 'The customer can see it, and open your PDF, right away.' : 'The customer can no longer accept it. You can’t undo this.',
+    kind === 'send' ? (chatId ? 'Send this quote in the chat?' : 'Send this quote to the customer?') : 'Withdraw this quote?',
+    kind === 'send' ? `The customer can see it${chatId ? ' in your chat' : ''}, and open your PDF, right away.` : 'The customer can no longer approve it. You can’t undo this.',
     [{ text: 'Cancel', style: 'cancel' }, {
       text: kind === 'send' ? 'Send' : 'Withdraw', style: kind === 'withdraw' ? 'destructive' : 'default', onPress: async () => {
         if (submitting.current) return;
         submitting.current = true; setBusy(true); setError('');
-        try { await (kind === 'send' ? quotations.send(quotationId) : quotations.withdraw(quotationId)); refresh(); }
-        catch (e) { setError(friendlyError(e)); if (normalizeApiError(e).status === 409) refresh(); }
+        try {
+          if (kind === 'withdraw') await quotations.withdraw(quotationId);
+          // From a chat: sent there as a card, and back to that chat, where the card now shows.
+          else if (chatId) { await partnerMessaging.sendQuote(quotationId); router.dismissTo(`/conversations/${encodeURIComponent(chatId)}` as never); return; }
+          else await quotations.send(quotationId);
+          refresh();
+        }
+        catch (e) {
+          const said = await failure(kind, e);
+          if (said === null && chatId) { router.dismissTo(`/conversations/${encodeURIComponent(chatId)}` as never); return; }
+          setError(said ?? friendlyError(e)); if (kind === 'send' || normalizeApiError(e).status === 409) refresh();
+        }
         finally { submitting.current = false; setBusy(false); }
       },
     }],
@@ -100,17 +147,23 @@ export default function QuotationDetail() {
   const plan = quotePlanRows(data.paymentPolicy);
   const open_ = !CLOSED.includes(data.status);
   const draft = data.status === 'DRAFT';
+  // The customer closed or cancelled the request: an open quote (or draft) on it can no longer be sent, approved or revised.
+  const closedRequest = open_ && requestIsClosed(inquiry);
   const missingPdf = pdfQuote && !docs.length;
+  // A draft whose valid-until date has passed: Keystone won't send it until the date is moved (Edit quote).
+  const lapsed = draftLapsed(data);
   const validity = quoteValidity(data);
   const earlier = (data.versions ?? []).filter(v => v.version !== data.version);
-  const revise = () => router.push({ pathname: '/quotations/create', params: { inquiryId: data.inquiryId, revisionOf: data.id } } as never);
+  const revise = () => router.push({ pathname: '/quotations/create', params: { inquiryId: data.inquiryId, revisionOf: data.id, ...(chatId ? { conversationId: chatId } : {}) } } as never);
   const working = busy || !!upload;
   // The customer's open request for changes to the version they were sent: the only reason a sent quote may be revised.
   const asked = !draft && open_ ? requests.find(request => request.state === 'OPEN') : undefined;
 
-  const footer = !open_ ? undefined : draft ? (
+  const footer = !open_ ? undefined : closedRequest ? (
+    <Button label="Withdraw quote" variant="ghost" size="sm" disabled={working} onPress={() => action('withdraw')} />
+  ) : draft ? (
     <View style={{ gap: 10 }}>
-      <Button label="Send to customer" icon="send" busy={busy} disabled={working || missingPdf} onPress={() => action('send')} />
+      <Button label={chatId ? 'Send in chat' : 'Send to customer'} icon="send" busy={busy} disabled={working || missingPdf || lapsed} onPress={() => action('send')} />
       <View style={styles.pair}>
         <Button label="Edit quote" variant="secondary" size="sm" block disabled={working} style={{ flex: 1 }} onPress={revise} />
         <Button label="Withdraw" variant="ghost" size="sm" block disabled={working} style={{ flex: 1 }} onPress={() => action('withdraw')} />
@@ -138,20 +191,29 @@ export default function QuotationDetail() {
     >
       {error ? <View style={{ marginBottom: 12 }}><Banner tone="bad" icon="alert">{error}</Banner></View> : null}
 
-      {asked ? (
+      {closedRequest ? (
+        <Banner tone="brand" icon="lock" title="Request closed">The customer closed or cancelled this request, so this quote can no longer be approved or changed.</Banner>
+      ) : asked ? (
         <Banner tone="warn" icon="chat" title="The customer asked for changes">“{asked.note}” Send them a revised quote.</Banner>
       ) : missingPdf && open_ ? (
         <Banner tone="warn" icon="doc" title="Add your PDF">This quote is sent as a PDF, but no PDF is attached yet. Add it before sending.</Banner>
+      ) : lapsed ? (
+        <Banner tone="warn" icon="clock" title="Its date has passed">{DRAFT_LAPSED}</Banner>
       ) : draft ? (
         <Banner tone="warn" icon="edit" title="Not sent yet">Only you can see this draft. Send it when it’s ready.</Banner>
       ) : data.status === 'SENT' ? (
         <Banner tone="brand" icon="lock" title="Sent">The customer hasn’t opened it yet. A sent quote is fixed and can’t be edited.</Banner>
       ) : data.status === 'VIEWED' ? (
-        <Banner tone="brand" icon="eye" title="The customer has seen your quote">They can accept it, or ask you for changes. A sent quote is fixed and can’t be edited.</Banner>
+        <Banner tone="brand" icon="eye" title="The customer has seen your quote">They can approve it, or ask you for changes. A sent quote is fixed and can’t be edited.</Banner>
       ) : data.status === 'SELECTED' ? (
-        <Banner tone="ok" icon="check" title="Accepted">The customer chose your quote. Follow the booking in Bookings.</Banner>
+        <Banner tone="ok" icon="check" title="Approved">The customer chose your quote. Follow the booking in Bookings.</Banner>
+      ) : data.status === 'REJECTED' ? (
+        // Why the customer declined: the reason they picked, and their own words, if any.
+        <Banner tone="brand" icon="x" title={declinedLabel(data.closureReasonCode)}>{data.closureReason?.trim() ? `“${data.closureReason.trim()}”` : 'The customer declined this quote.'}</Banner>
+      ) : data.status === 'SUPERSEDED' ? (
+        <Banner tone="brand" icon="info" title="Another quote chosen">The customer approved another vendor’s quote for this request.</Banner>
       ) : (
-        <Banner tone="brand" icon="info" title="This quote is closed">It can no longer be accepted.</Banner>
+        <Banner tone="brand" icon="info" title="This quote is closed">It can no longer be approved.</Banner>
       )}
 
       <View style={[styles.totalCard, { backgroundColor: t.surface, borderColor: t.edge }]}>

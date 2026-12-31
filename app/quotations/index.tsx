@@ -15,7 +15,7 @@ const PAGE = 30;
 
 /**
  * Your quotes (v2), laid out like Leads: a search, one filter per stage with its count, then the quotes grouped by stage (drafts to
- * finish, quotes with the customer, accepted, closed). First load shows placeholder rows; a refresh keeps the list in place.
+ * finish, quotes with the customer, approved, closed). First load shows placeholder rows; a refresh keeps the list in place.
  */
 export default function Quotations() {
   const t = useTokens();

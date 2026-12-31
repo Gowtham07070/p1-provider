@@ -1,10 +1,15 @@
 import * as DocumentPicker from 'expo-document-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Loading } from '@/components/common/UI';
-import { friendlyError } from '@/services/api';
+import { friendlyError, normalizeApiError } from '@/services/api';
 import { inquiries, quotations } from '@/services/client';
+import { partnerMessaging } from '@/services/partner-messaging';
+import { blockFromError, blockedNotice } from '@/services/chat-actions.mjs';
+import { answerLost, hasQuoteCard, sendFailure, sentAfterFailure } from '@/services/quote-chat.mjs';
+import { heldQuoteFile, releaseQuoteFile } from '@/services/quote-files.mjs';
+import { isUUID } from '@/services/provider-readiness.mjs';
 import type { PickedProviderFile } from '@/services/provider-media';
 import { quoteDocuments, type QuoteDocument, type QuoteUploadStep } from '@/services/quote-documents';
 import {
@@ -28,14 +33,26 @@ const blankLine = (): Line => ({ key: nextKey++, title: '', quantity: 1, unitPri
  * Create or revise a quote (v2). Two ways to quote: enter priced items, or upload your own PDF with the total the customer pays.
  * "Send to customer" saves the quote, uploads and attaches the PDF, and sends it, in one go; "Save as draft" keeps it to finish later.
  * Keystone calculates the final totals itself: the app only shows an estimate while typing.
+ *
+ * Opened from a chat with the customer (`conversationId`), sending posts the quote there as a card, and the form goes back to that chat
+ * (a draft too, to be sent from there with Send quote). A revision from a chat's card may come with only the quote (`revisionOf`).
+ * From the chat's Send quote, `mode` says how the partner chose to write a new quote: 'pdf' opens the PDF picker straight away, 'items' the
+ * details. From the chat's Document, `file` is the key of the PDF picked there (quote-files.mjs): the form opens in PDF mode with it.
  */
 export default function QuotationForm() {
-  const { inquiryId, revisionOf } = useLocalSearchParams<{ inquiryId: string; revisionOf?: string }>();
+  const { inquiryId, revisionOf, conversationId, mode: askedMode, file: fileKey } = useLocalSearchParams<{ inquiryId: string; revisionOf?: string; conversationId?: string; mode?: string; file?: string }>();
+  const chatId = isUUID(conversationId) ? conversationId! : null;
+  // Only from a chat: elsewhere the form opens as it always has.
+  const chosenMode: QuoteMode | null = chatId && (askedMode === 'pdf' || askedMode === 'items') ? askedMode : null;
+  const [handed] = useState(() => (chatId ? heldQuoteFile(fileKey) : null));
+  useEffect(() => () => releaseQuoteFile(fileKey), [fileKey]);
+  // The mode to open in, when the chat chose it: a PDF picked there is the quote.
+  const opening: QuoteMode | null = handed ? 'pdf' : chosenMode;
   const t = useTokens();
   const [inquiry, setInquiry] = useState<Inquiry>();
   const [source, setSource] = useState<Quotation>();
   const [attached, setAttached] = useState<QuoteDocument[]>([]);
-  const [mode, setMode] = useState<QuoteMode>('pdf');
+  const [mode, setMode] = useState<QuoteMode>(opening ?? 'pdf');
   const [items, setItems] = useState<Line[]>(() => [blankLine()]);
   const [total, setTotal] = useState('');
   const [validUntil, setValidUntil] = useState(() => validUntilIn(DEFAULT_VALIDITY_DAYS));
@@ -50,7 +67,7 @@ export default function QuotationForm() {
   const [customAdvance, setCustomAdvance] = useState('');
   const [cancellationTerms, setCancellationTerms] = useState('');
   const [showTerms, setShowTerms] = useState(false);
-  const [pdf, setPdf] = useState<(PickedProviderFile & { size?: number | null }) | null>(null);
+  const [pdf, setPdf] = useState<(PickedProviderFile & { size?: number | null }) | null>(handed);
   const [step, setStep] = useState<Step | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -64,25 +81,28 @@ export default function QuotationForm() {
 
   useEffect(() => {
     const controller = new AbortController();
+    const quoteLoad = revisionOf ? quotations.get(revisionOf, { signal: controller.signal }) : Promise.resolve(undefined);
     Promise.all([
-      inquiries.get(inquiryId, { signal: controller.signal }),
-      revisionOf ? quotations.get(revisionOf, { signal: controller.signal }) : Promise.resolve(undefined),
+      // Without the request (a revision from a chat's quote card), it is the quote's own.
+      inquiryId ? inquiries.get(inquiryId, { signal: controller.signal })
+        : quoteLoad.then(quote => { if (!quote?.inquiryId) throw new Error('This enquiry is unavailable.'); return inquiries.get(quote.inquiryId, { signal: controller.signal }); }),
+      quoteLoad,
       revisionOf ? quoteDocuments.list(revisionOf, controller.signal).catch(() => []) : Promise.resolve([]),
     ]).then(([nextInquiry, quote, docs]) => {
       if (controller.signal.aborted) return;
       setInquiry(nextInquiry);
       setAttached(docs);
-      // A whole event (an event manager request): start with one line per service, ready for prices.
+      // A whole event (an event manager request): start with one line per service, ready for prices (in PDF mode too, if switched).
       if (!quote && nextInquiry.groupRole === 'MANAGER' && nextInquiry.bundle?.length) {
-        setMode('items');
+        setMode(opening ?? 'items');
         setItems(nextInquiry.bundle.map(service => ({ key: nextKey++, title: service.title, quantity: 1, unitPrice: '' })));
         return;
       }
       if (!quote) return;
-      // A revision starts from the current version, in the same way it was made.
+      // A revision starts from the current version, in the same way it was made (or as a PDF quote, with a PDF picked in the chat).
       setSource(quote);
       const fromPdf = isPdfQuote(quote);
-      setMode(fromPdf ? 'pdf' : 'items');
+      setMode(opening ?? (fromPdf ? 'pdf' : 'items'));
       if (fromPdf) setTotal(cleanAmount(quote.items[0]?.unitPrice));
       else setItems(quote.items.map(item => ({ key: nextKey++, title: item.title, quantity: item.quantity, unitPrice: cleanAmount(item.unitPrice) })));
       const day = quote.validUntil.slice(0, 10);
@@ -126,6 +146,7 @@ export default function QuotationForm() {
   const problem = quoteProblem(form);
 
   const pickPdf = async () => {
+    if (submitting.current) return;
     try {
       const chosen = await DocumentPicker.getDocumentAsync({ type: ['application/pdf'], copyToCacheDirectory: true, multiple: false });
       if (chosen.canceled) return;
@@ -138,28 +159,63 @@ export default function QuotationForm() {
     } catch (cause) { setError(friendlyError(cause)); }
   };
 
+  // "Upload your quotation (PDF)" in the chat: the PDF picker opens as soon as the form is on screen (once; cancelling it leaves the form).
+  const autoPick = useRef(chosenMode === 'pdf' && !handed);
+  useEffect(() => {
+    if (loading || !inquiry || !autoPick.current) return;
+    // After the screen has slid in: on iOS a picker presented during the push is taken away with it.
+    const timer = setTimeout(() => { if (!autoPick.current) return; autoPick.current = false; void pickPdf(); }, Platform.OS === 'ios' ? 350 : 0);
+    return () => clearTimeout(timer);
+  }, [loading, inquiry]);
+
   const submit = async (send: boolean) => {
     if (submitting.current) return;
     submitting.current = true; setError('');
     let quoteId: string | null = null;
+    let savedVersion = 0;
+    // Whether the send step started: a failure before it (the PDF upload, say) leaves a draft, with nothing to read again.
+    let sendTried = false;
     try {
       setStep('saving');
       const body = quotePayload(form);
       const quote = revisionOf ? await quotations.revise(revisionOf, body) : await quotations.create(inquiryId, body);
-      quoteId = quote.id;
+      quoteId = quote.id; savedVersion = quote.version;
       if (pdf) {
         await quoteDocuments.upload(quote.id, pdf, setStep);
         // A new PDF replaces the one the quote had: the customer sees only the current document.
         await Promise.all(attached.map(doc => quoteDocuments.remove(doc.id).catch(() => undefined)));
       }
-      if (send) { setStep('sending'); await quotations.send(quote.id); }
-      router.replace(`/quotations/${quote.id}` as never);
+      // From a chat, sending posts the quote there as a card (and sends it first); otherwise it is sent as before.
+      sendTried = send;
+      if (send && chatId) { setStep('sending'); await partnerMessaging.sendQuote(quote.id); }
+      else if (send) { setStep('sending'); await quotations.send(quote.id); }
+      // Back to the chat it came from, where the card now shows; otherwise the quote opens.
+      if (chatId) router.dismissTo(`/conversations/${encodeURIComponent(chatId)}` as never);
+      else router.replace(`/quotations/${quote.id}` as never);
     } catch (cause) {
       if (!quoteId) { setError(friendlyError(cause)); return; }
-      // The quote is saved; only a later step failed. Open it, where the PDF can be added again and the quote sent.
+      // The quote is saved; only a later step failed, or its answer was lost. Failed before the send step (the PDF upload, say): a draft,
+      // nothing to read again. Once it started, Keystone may have sent it before the chat step failed (a blocked chat, say), or done it all,
+      // so the quote and (from a chat) the chat's newest messages are read again to say which: still a draft, it opens to add the PDF again
+      // and send it; sent with its card in the chat, back there as usual; sent without it, back to the chat saying so (or, when the answer
+      // was only lost, to look for it); neither read, a word that it can't be told yet.
       const id = quoteId;
-      Alert.alert('Your quote is saved as a draft', `${friendlyError(cause)}\n\nOpen the quote to ${pdf ? 'add the PDF again and ' : ''}send it.`, [
-        { text: 'Open quote', onPress: () => router.replace(`/quotations/${id}` as never) },
+      const [now, newest] = sendTried ? await Promise.all([
+        quotations.get(id).catch(() => null),
+        chatId ? partnerMessaging.messages(chatId).then(page => page.messages).catch(() => null) : Promise.resolve(null),
+      ]) : [null, null];
+      const block = blockFromError(cause);
+      const said = sendFailure({
+        sent: sentAfterFailure(sendTried, now), chat: !!chatId, carded: newest ? hasQuoteCard(newest, id, now?.version ?? savedVersion) : null,
+        lost: answerLost(normalizeApiError(cause)), reason: block ? `${blockedNotice(block)?.title}.` : friendlyError(cause), pdf: !!pdf,
+      });
+      if (!said) { if (chatId) router.dismissTo(`/conversations/${encodeURIComponent(chatId)}` as never); return; }
+      const open = chatId ? { pathname: '/quotations/[quotationId]', params: { quotationId: id, conversationId: chatId } } : `/quotations/${id}`;
+      Alert.alert(said.title, said.body, [
+        { text: said.button, onPress: () => {
+          if (said.to === 'chat' && chatId) router.dismissTo(`/conversations/${encodeURIComponent(chatId)}` as never);
+          else router.replace(open as never);
+        } },
       ], { cancelable: false });
     } finally { submitting.current = false; setStep(null); }
   };
@@ -168,8 +224,9 @@ export default function QuotationForm() {
     if (problem) { setError(problem); return; }
     const what = mode === 'pdf' ? `${inr(total)} with your PDF` : `about ${inr(totals.total)}`;
     Alert.alert(
-      send ? 'Send this quote to the customer?' : 'Save as a draft?',
-      send ? `The customer can see it, ${what}, right away. Keystone will calculate the final total.` : 'Only you can see a draft. Keystone will calculate the final total; send it when you’re ready.',
+      send ? (chatId ? 'Send this quote in the chat?' : 'Send this quote to the customer?') : 'Save as a draft?',
+      send ? `The customer can see it${chatId ? ' in your chat' : ''}, ${what}, right away. Keystone will calculate the final total.`
+        : `Only you can see a draft. Keystone will calculate the final total; send it when you’re ready${chatId ? ' with Send quote in the chat' : ''}.`,
       [{ text: 'Cancel', style: 'cancel' }, { text: send ? 'Send' : 'Save draft', onPress: () => void submit(send) }],
     );
   };
@@ -186,7 +243,7 @@ export default function QuotationForm() {
   const footer = (
     <View style={{ gap: 10 }}>
       {problem && !busy ? <Text accessibilityLiveRegion="polite" style={[type.sub, { color: t.secondary, textAlign: 'center' }]}>{problem}</Text> : null}
-      <Button label={step ? STEP_LABEL[step] : revisionOf ? 'Send revised quote' : 'Send to customer'} icon="send" busy={busy}
+      <Button label={step ? STEP_LABEL[step] : revisionOf ? 'Send revised quote' : chatId ? 'Send in chat' : 'Send to customer'} icon="send" busy={busy}
         disabled={busy || !!problem} onPress={() => confirm(true)} />
       <Button label="Save as draft" variant="ghost" size="sm" disabled={busy || !!problem} onPress={() => confirm(false)} />
     </View>

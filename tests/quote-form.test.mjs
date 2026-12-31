@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { PDF_ITEM_TITLE, cleanAmount, dayLabel, estimate, fileSize, isPdfQuote, money, presetFor, quotePayload, quoteProblem, validUntilIn } from '../services/quote-form.mjs';
+import { sendFailure } from '../services/quote-chat.mjs';
 
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 const now = new Date(2026, 11, 16, 10, 0);
@@ -66,16 +67,18 @@ test('file sizes read naturally', () => {
 test('the quote screens: two ways to quote, one tap to send with the PDF, and a PDF the partner can open, add or replace', async () => {
   const [create, detail, docs] = await Promise.all([read('app/quotations/create.tsx'), read('app/quotations/[quotationId].tsx'), read('services/quote-documents.ts')]);
   assert.match(create, /\{ value: 'pdf', label: 'Upload PDF' \}, \{ value: 'items', label: 'Enter details' \}/);
-  assert.match(create, /useState<QuoteMode>\('pdf'\)/);
+  // PDF first, unless the chat's Send quote chose how (`opening` is only ever set from a chat).
+  assert.match(create, /useState<QuoteMode>\(opening \?\? 'pdf'\)/);
   assert.match(create, /type: \['application\/pdf'\]/);
   // Send = save, upload and attach the PDF, then send; a failure after saving opens the saved draft rather than losing it.
   assert.match(create, /await quoteDocuments\.upload\(quote\.id, pdf, setStep\);[\s\S]*if \(send\) \{ setStep\('sending'\); await quotations\.send\(quote\.id\); \}/);
-  assert.match(create, /Your quote is saved as a draft/);
+  assert.match(create, /const said = sendFailure\(/);
+  assert.equal(sendFailure({ sent: false, chat: false, reason: 'Upload failed', pdf: true }).title, 'Your quote is saved as a draft');
   // Buttons stay unclickable until the quote is complete, and say what is missing.
   assert.match(create, /disabled=\{busy \|\| !!problem\}/);
   assert.match(docs, /'QUOTATION_DOCUMENT'/);
   assert.match(docs, /\/attach`/);
-  assert.match(detail, /disabled=\{working \|\| missingPdf\}/);
+  assert.match(detail, /disabled=\{working \|\| missingPdf(?: \|\| lapsed)?\}/);
   assert.match(detail, /quoteDocuments\.open\(doc\.id\)/);
 });
 

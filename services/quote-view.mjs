@@ -2,11 +2,11 @@
  * How the Quotes screen sorts and describes the partner's quotations. Kept free of React Native so it can be unit tested.
  */
 
-/** Stages a partner thinks in: drafts to finish, quotes with the customer, quotes accepted, and quotes that ended. */
+/** Stages a partner thinks in: drafts to finish, quotes with the customer, quotes the customer approved, and quotes that ended. */
 export const QUOTE_STAGES = [
   ['DRAFT', 'Drafts', ['DRAFT']],
   ['SENT', 'Sent', ['SENT', 'VIEWED']],
-  ['ACCEPTED', 'Accepted', ['SELECTED']],
+  ['ACCEPTED', 'Approved', ['SELECTED']],
   ['CLOSED', 'Closed', ['REJECTED', 'EXPIRED', 'SUPERSEDED', 'WITHDRAWN']],
 ];
 export function quoteStage(status) {
@@ -14,10 +14,13 @@ export function quoteStage(status) {
 }
 export const QUOTE_FILTERS = [['ALL', 'All'], ...QUOTE_STAGES.map(([key, label]) => [key, label])];
 
-/** The status as a partner reads it, with the tag colour. */
+/**
+ * The status as a partner reads it, with the tag colour. The customer approves or declines a quote (as on its card in the chat).
+ * SUPERSEDED: the customer approved another vendor's quote for the same request (a newer version of a quote keeps its status).
+ */
 const STATUS = {
-  DRAFT: ['Draft, not sent', 'warn'], SENT: ['Sent', 'brand'], VIEWED: ['Seen by customer', 'brand'], SELECTED: ['Accepted', 'ok'],
-  REJECTED: ['Declined', 'neutral'], EXPIRED: ['Expired', 'neutral'], SUPERSEDED: ['Replaced by a newer version', 'neutral'], WITHDRAWN: ['Withdrawn', 'neutral'],
+  DRAFT: ['Draft, not sent', 'warn'], SENT: ['Sent', 'brand'], VIEWED: ['Seen by customer', 'brand'], SELECTED: ['Approved', 'ok'],
+  REJECTED: ['Declined', 'neutral'], EXPIRED: ['Expired', 'neutral'], SUPERSEDED: ['Another quote chosen', 'neutral'], WITHDRAWN: ['Withdrawn', 'neutral'],
 };
 export function quoteStatus(status) {
   return STATUS[status] ?? [String(status ?? '').replaceAll('_', ' ').toLowerCase().replace(/^./, c => c.toUpperCase()) || 'Unknown', 'neutral'];

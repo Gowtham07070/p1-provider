@@ -25,5 +25,6 @@ test('the lead shows the whole event and quoting starts with one line per servic
   const [lead, create] = await Promise.all([read('app/leads/[id].tsx'), read('app/quotations/create.tsx')]);
   assert.match(lead, /The whole event · \$\{services\.length === 1 \? '1 service' : `\$\{services\.length\} services`\}/);
   assert.match(lead, /label=\{services\.length \? 'Quote for everything' : 'Create quotation'\}/);
-  assert.match(create, /if \(!quote && nextInquiry\.groupRole === 'MANAGER' && nextInquiry\.bundle\?\.length\) \{\s*setMode\('items'\);/);
+  // Items first, unless the partner chose in the chat to upload their own PDF (`opening` is only ever set from a chat).
+  assert.match(create, /if \(!quote && nextInquiry\.groupRole === 'MANAGER' && nextInquiry\.bundle\?\.length\) \{\s*setMode\(opening \?\? 'items'\);/);
 });
